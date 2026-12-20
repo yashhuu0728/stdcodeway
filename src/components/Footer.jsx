@@ -71,7 +71,17 @@ export default function Footer() {
           <p className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
             Made for Students
             <Heart className="h-4 w-4 fill-emerald-500 text-emerald-500" />
-            <span>by stdcodeway</span>
+            <span>
+              by{' '}
+              <a
+                href="https://github.com/yashhuu0728"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-blue-600 underline decoration-blue-600/30 underline-offset-2 transition-colors hover:text-blue-700 hover:decoration-blue-600 dark:text-blue-400 dark:decoration-blue-400/30 dark:hover:text-blue-300"
+              >
+                yashh
+              </a>
+            </span>
           </p>
           <p className="text-xs">© {CURRENT_YEAR} stdcodeway • Learn to Code by Playing</p>
         </div>
