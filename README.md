@@ -1,41 +1,90 @@
 # stdcodeway
 
-**Learn to Code by Playing** — A modern, responsive online coding learning platform for students built with **React (Vite)** and **Tailwind CSS v4**.
+**Learn to Code by Playing** — A modern, responsive online coding learning platform built for students to master programming fundamentals through interactive lessons, a live code playground, coding mini-games, daily streaks, and completion certificates.
+
+**Live Demo:** [https://stdcodeway.vercel.app](https://stdcodeway.vercel.app)
 
 ## Features
 
-- **Dark / Light Mode Toggle**: Persisted in `localStorage` with flash-free initialization and matching hero artwork.
-- **Home Page**: Hero section with *"Learn to Code by Playing"* tagline, *Start Learning* button, and a responsive grid of 5 language cards: **Java**, **Python**, **C**, **HTML**, and **CSS**.
-- **Courses**: Interactive syllabus and lesson viewer (20 lessons across 5 languages) with copy-ready code blocks, quick tips, and XP tracking.
-- **Playground**: Live sandboxed preview for **HTML** & **CSS** plus a safe browser simulator for beginner **Python**, **Java**, and **C** snippets.
-- **Games**: Playable **Code Quiz Blitz**, **Bug Buster**, and **Syntax Match** mini-games that award XP and record high scores.
-- **Progress**: Student rank, XP bar, day streak, per-language completion bars, unlockable badges, and recent activity log persisted locally.
+- **5 Core Languages & 35 Interactive Lessons**
+  - Structured tracks for **Java**, **Python**, **C**, **HTML**, and **CSS** (4 Beginner + 3 Intermediate lessons each).
+  - Simple English explanations, **syntax-highlighted code blocks** with a one-click **Copy** button, helpful quick tips, and a **2-question interactive quiz** at the end of every lesson.
+- **Interactive Code Playground**
+  - Live sandboxed browser preview for **HTML** and **CSS** that updates as you type.
+  - Safe client-side simulator for beginner **Python**, **Java**, and **C** snippets supporting prints, variables, arithmetic, and simple `for` loops.
+- **5 Coding Mini-Games**
+  - **Output Predictor**: Predict the exact printed output of short Python, Java, or C snippets before a 20-second timer runs out.
+  - **CSS Flexbox Frog**: Choose the right `justify-content` and `align-items` values to guide a cute frog onto glowing lilypads across 6 progressive puzzles (including twin frogs with `space-between`).
+  - **Code Quiz Blitz**: Timed-style multiple-choice questions across all 5 languages with streak bonuses.
+  - **Bug Buster**: Spot and tap the broken line in real code snippets.
+  - **Syntax Match**: Pair code tags and keywords with their meanings.
+  - Score above **80%** in both **Output Predictor** and **CSS Flexbox Frog** to unlock the **`Game Master`** badge (+100 bonus XP).
+- **XP, Daily Streaks, Badges & Certificates**
+  - **XP & Ranks**: Earn XP for completing lessons, running playground experiments, and playing mini-games — persisted locally with `localStorage`.
+  - **Daily Learning Streak**: Tracks consecutive days you complete a lesson or mini-game, complete with a **7-day visual strip**, *Active Today* status, and best streak record.
+  - **Completion Certificates**: Unlocks automatically once you finish **100%** of any single language track. Enter your name, preview a styled certificate with a unique ID, and **download as PNG** (with SVG fallback) or **print** straight from the browser.
+- **Student-Friendly Design**
+  - Clean, responsive layout for desktop and mobile with rounded cards, smooth hover animations, vibrant electric blue / purple / emerald green accents, and a persistent **Dark / Light Mode** toggle.
+
+## Tech Stack
+
+- **Frontend:** [React 19](https://react.dev/) & [Vite 8](https://vite.dev/)
+- **Styling:** [Tailwind CSS v4](https://tailwindcss.com/) (`@tailwindcss/vite`)
+- **Routing:** [React Router DOM v7](https://reactrouter.com/)
+- **Icons:** [Lucide React](https://lucide.dev/)
+- **Persistence:** Browser `localStorage` (no backend required)
+- **Hosting:** [Vercel](https://vercel.com/) with SPA rewrite rules ([`vercel.json`](./vercel.json))
 
 ## Folder Structure
 
 ```text
 src/
-├── components/      # Navbar, Footer, ThemeToggle, HeroIllustration, LanguageCard, CodeBlock
-├── context/         # ThemeContext & ProgressContext (localStorage)
-├── data/            # Languages/lessons, playground templates, games data
-├── pages/           # Home, Courses, Playground, Games, Progress
-├── utils/           # Safe client-side code simulator
+├── components/
+│   ├── games/             # OutputPredictorGame, FlexboxFrogGame
+│   ├── CertificateGenerator.jsx
+│   ├── CodeBlock.jsx      # Syntax highlighting & Copy button
+│   ├── Footer.jsx
+│   ├── HeroIllustration.jsx
+│   ├── LanguageCard.jsx
+│   ├── LessonQuiz.jsx     # 2-question quiz at the end of each lesson
+│   ├── Navbar.jsx
+│   └── ThemeToggle.jsx
+├── context/               # ThemeContext & ProgressContext (localStorage)
+├── data/                  # languages (35 lessons), playgroundTemplates, gamesData
+├── pages/                 # Home, Courses, Playground, Games, Progress
+├── utils/                 # Safe client-side code simulator (codeRunner.js)
 ├── App.jsx
 ├── main.jsx
 └── index.css
 ```
 
-## Getting Started
+## Run Locally
+
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/yashhuu0728/stdcodeway.git
+   cd stdcodeway
+   ```
+
+2. **Install dependencies**
+   ```bash
+   npm install
+   ```
+
+3. **Start the development server**
+   ```bash
+   npm run dev
+   ```
+   Open the local URL shown in your terminal (typically `http://localhost:5173`).
+
+### Other Scripts
 
 ```bash
-npm install
-npm run dev
+npm run build      # Create a production build in dist/
+npm run preview    # Preview the production build locally
+npm run lint       # Run oxlint checks
 ```
 
-To build for production:
-
-```bash
-npm run build
-```
+---
 
 Made for Students with ♥ by **stdcodeway**.
