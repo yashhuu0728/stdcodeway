@@ -4,8 +4,11 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   Flame,
   Gamepad2,
+  LogIn,
   RotateCcw,
   Terminal,
   Trophy,
@@ -14,9 +17,11 @@ import {
 import CertificateGenerator from '../components/CertificateGenerator';
 import { LANGUAGES, TOTAL_LESSONS } from '../data/languages';
 import { useProgress } from '../context/ProgressContext';
+import { useAuth } from '../context/AuthContext';
 
 export default function Progress() {
   const [confirmReset, setConfirmReset] = useState(false);
+  const { user, openAuthModal } = useAuth();
   const {
     xp,
     level,
@@ -35,6 +40,7 @@ export default function Progress() {
     gameHighScores,
     gameBestPct,
     isGameMaster,
+    syncStatus,
     activityLog,
     resetProgress,
   } = useProgress();
@@ -126,20 +132,57 @@ export default function Progress() {
             Your Progress
           </h1>
           <p className="mt-2 text-base text-slate-600 dark:text-slate-400">
-            Saved automatically on this device as you complete lessons, run code, and play games.
+            {user
+              ? 'Your XP, streaks, and certificates stay synced with your account.'
+              : 'Saved locally in this browser. Sign in to sync progress across devices.'}
           </p>
         </div>
 
-        {!confirmReset ? (
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition-colors hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Progress
-          </button>
-        ) : (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {user ? (
+            <span
+              id="sync-status-pill"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                syncStatus === 'synced'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  : syncStatus === 'syncing'
+                    ? 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {syncStatus === 'offline' ? (
+                <CloudOff className="h-3.5 w-3.5" />
+              ) : (
+                <Cloud className="h-3.5 w-3.5" />
+              )}
+              {syncStatus === 'synced'
+                ? 'Synced to Cloud'
+                : syncStatus === 'syncing'
+                  ? 'Syncing…'
+                  : 'Saved Locally'}
+            </span>
+          ) : (
+            <button
+              id="progress-signin-btn"
+              type="button"
+              onClick={() => openAuthModal('signin')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-blue-700 dark:bg-blue-500"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Sign In to Sync
+            </button>
+          )}
+
+          {!confirmReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition-colors hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Progress
+            </button>
+          ) : (
           <div className="flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs dark:border-rose-500/40 dark:bg-rose-500/10">
             <span className="font-semibold text-rose-700 dark:text-rose-300">Clear all XP?</span>
             <button
@@ -161,6 +204,7 @@ export default function Progress() {
             </button>
           </div>
         )}
+        </div>
       </div>
 
       {/* Level Banner */}

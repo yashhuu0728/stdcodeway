@@ -77,6 +77,18 @@ src/
    ```
    Open the local URL shown in your terminal (typically `http://localhost:5173`).
 
+### Firebase Authentication Setup (Optional)
+
+Guest users can use **stdcodeway** immediately with `localStorage`. To enable **Google Sign-In**, **Email/Password** accounts, and cross-device **Firestore** progress sync:
+
+1. Copy `.env.example` to `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Fill in your Firebase project values (`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`).
+3. Enable **Google** and **Email/Password** sign-in providers in Firebase Authentication, and create a Cloud Firestore database (storing progress at `users/{uid}`).
+4. Never commit your `.env` file (it is already ignored by `.gitignore`).
+
 ### Other Scripts
 
 ```bash
@@ -87,4 +99,4 @@ npm run lint       # Run oxlint checks
 
 ---
 
-Made for Students with ♥ by **stdcodeway**.
+Made for Students with ♥ by [yashh](https://github.com/yashhuu0728).

@@ -1,4 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { db, isFirebaseConfigured } from '../firebase';
+import { useAuth } from './AuthContext';
 
 const ProgressContext = createContext(null);
 
@@ -18,45 +21,6 @@ function addDays(dateKey, delta) {
   return getLocalDateKey(dt);
 }
 
-function computeStreakStats(activeDates = []) {
-  const unique = Array.from(new Set(activeDates)).sort();
-  if (unique.length === 0) {
-    return { streak: 0, longestStreak: 0, qualifiedToday: false, last7Days: buildLast7Days(new Set()) };
-  }
-
-  const dateSet = new Set(unique);
-  const today = getLocalDateKey();
-  const yesterday = addDays(today, -1);
-  const qualifiedToday = dateSet.has(today);
-
-  // Current streak stays alive if the student qualified today OR yesterday
-  let streak = 0;
-  let cursor = qualifiedToday ? today : dateSet.has(yesterday) ? yesterday : null;
-  while (cursor && dateSet.has(cursor)) {
-    streak += 1;
-    cursor = addDays(cursor, -1);
-  }
-
-  // Longest historical consecutive streak
-  let longestStreak = 1;
-  let run = 1;
-  for (let i = 1; i < unique.length; i++) {
-    if (unique[i] === addDays(unique[i - 1], 1)) {
-      run += 1;
-      if (run > longestStreak) longestStreak = run;
-    } else {
-      run = 1;
-    }
-  }
-
-  return {
-    streak,
-    longestStreak: Math.max(longestStreak, streak),
-    qualifiedToday,
-    last7Days: buildLast7Days(dateSet),
-  };
-}
-
 function buildLast7Days(dateSet) {
   const today = getLocalDateKey();
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -74,6 +38,48 @@ function buildLast7Days(dateSet) {
     });
   }
   return days;
+}
+
+function computeStreakStats(activeDates = []) {
+  const unique = Array.from(new Set(activeDates)).sort();
+  if (unique.length === 0) {
+    return {
+      streak: 0,
+      longestStreak: 0,
+      qualifiedToday: false,
+      last7Days: buildLast7Days(new Set()),
+    };
+  }
+
+  const dateSet = new Set(unique);
+  const today = getLocalDateKey();
+  const yesterday = addDays(today, -1);
+  const qualifiedToday = dateSet.has(today);
+
+  let streak = 0;
+  let cursor = qualifiedToday ? today : dateSet.has(yesterday) ? yesterday : null;
+  while (cursor && dateSet.has(cursor)) {
+    streak += 1;
+    cursor = addDays(cursor, -1);
+  }
+
+  let longestStreak = 1;
+  let run = 1;
+  for (let i = 1; i < unique.length; i++) {
+    if (unique[i] === addDays(unique[i - 1], 1)) {
+      run += 1;
+      if (run > longestStreak) longestStreak = run;
+    } else {
+      run = 1;
+    }
+  }
+
+  return {
+    streak,
+    longestStreak: Math.max(longestStreak, streak),
+    qualifiedToday,
+    last7Days: buildLast7Days(dateSet),
+  };
 }
 
 const DEFAULT_STATE = {
@@ -115,58 +121,197 @@ function computeLevel(xp) {
   return { level, currentLevelXp, nextLevelXp: xpPerLevel, progressPct };
 }
 
-export function ProgressProvider({ children }) {
-  const [state, setState] = useState(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return DEFAULT_STATE;
-      const parsed = JSON.parse(raw);
-      const today = getLocalDateKey();
+function readLocalState(key = STORAGE_KEY) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return DEFAULT_STATE;
+    const parsed = JSON.parse(raw);
+    const today = getLocalDateKey();
 
-      // Backfill activeDates cleanly if upgrading from older stored progress
-      let activeDates = Array.isArray(parsed.activeDates) ? parsed.activeDates : [];
-      if (
-        activeDates.length === 0 &&
-        ((parsed.completedLessons?.length || 0) > 0 || (parsed.gamesPlayed || 0) > 0)
-      ) {
-        activeDates = [parsed.lastActiveDate || today];
-      }
-
-      return {
-        ...DEFAULT_STATE,
-        ...parsed,
-        activeDates,
-        lastActiveDate: today,
-        gameHighScores: {
-          ...DEFAULT_STATE.gameHighScores,
-          ...(parsed.gameHighScores || {}),
-        },
-        gameBestPct: {
-          ...DEFAULT_STATE.gameBestPct,
-          ...(parsed.gameBestPct || {}),
-        },
-      };
-    } catch {
-      return DEFAULT_STATE;
+    let activeDates = Array.isArray(parsed.activeDates) ? parsed.activeDates : [];
+    if (
+      activeDates.length === 0 &&
+      ((parsed.completedLessons?.length || 0) > 0 || (parsed.gamesPlayed || 0) > 0)
+    ) {
+      activeDates = [parsed.lastActiveDate || today];
     }
-  });
 
+    return {
+      ...DEFAULT_STATE,
+      ...parsed,
+      activeDates,
+      lastActiveDate: today,
+      gameHighScores: {
+        ...DEFAULT_STATE.gameHighScores,
+        ...(parsed.gameHighScores || {}),
+      },
+      gameBestPct: {
+        ...DEFAULT_STATE.gameBestPct,
+        ...(parsed.gameBestPct || {}),
+      },
+    };
+  } catch {
+    return DEFAULT_STATE;
+  }
+}
+
+function mergeProgress(localState, cloudState, fallbackName = '') {
+  const completedLessons = Array.from(
+    new Set([...(localState.completedLessons || []), ...(cloudState.completedLessons || [])])
+  );
+  const activeDates = Array.from(
+    new Set([...(localState.activeDates || []), ...(cloudState.activeDates || [])])
+  ).sort();
+
+  const gameHighScores = { ...DEFAULT_STATE.gameHighScores };
+  for (const key of Object.keys(gameHighScores)) {
+    gameHighScores[key] = Math.max(
+      localState.gameHighScores?.[key] || 0,
+      cloudState.gameHighScores?.[key] || 0
+    );
+  }
+
+  const gameBestPct = { ...DEFAULT_STATE.gameBestPct };
+  for (const key of Object.keys(gameBestPct)) {
+    gameBestPct[key] = Math.max(
+      localState.gameBestPct?.[key] || 0,
+      cloudState.gameBestPct?.[key] || 0
+    );
+  }
+
+  // Merge activity log entries uniquely by id, newest first
+  const logMap = new Map();
+  for (const entry of [...(cloudState.activityLog || []), ...(localState.activityLog || [])]) {
+    if (entry?.id && !logMap.has(entry.id)) {
+      logMap.set(entry.id, entry);
+    }
+  }
+  const activityLog = Array.from(logMap.values())
+    .sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0))
+    .slice(0, 16);
+
+  return {
+    ...DEFAULT_STATE,
+    completedLessons,
+    xp: Math.max(localState.xp || 0, cloudState.xp || 0),
+    activeDates,
+    lastActiveDate: getLocalDateKey(),
+    studentName: cloudState.studentName || localState.studentName || fallbackName || '',
+    playgroundRuns: Math.max(localState.playgroundRuns || 0, cloudState.playgroundRuns || 0),
+    gamesPlayed: Math.max(localState.gamesPlayed || 0, cloudState.gamesPlayed || 0),
+    gameHighScores,
+    gameBestPct,
+    activityLog: activityLog.length ? activityLog : DEFAULT_STATE.activityLog,
+  };
+}
+
+export function ProgressProvider({ children }) {
+  const { user } = useAuth();
+  const [state, setState] = useState(() => readLocalState(STORAGE_KEY));
+  const [syncStatus, setSyncStatus] = useState('guest'); // 'guest' | 'syncing' | 'synced' | 'offline'
+  const hydratedUidRef = useRef(null);
+  const saveTimerRef = useRef(null);
+
+  const storageKey = user ? `${STORAGE_KEY}-${user.uid}` : STORAGE_KEY;
+
+  // Always cache current progress locally as guest fallback / fast reload cache
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(storageKey, JSON.stringify(state));
+      if (!user) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage errors
     }
-  }, [state]);
+  }, [state, storageKey, user]);
 
-  const addActivity = (prev, entry) => [
-    {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      timestamp: new Date().toISOString(),
-      ...entry,
-    },
-    ...(prev.activityLog || []),
-  ].slice(0, 16);
+  // Hydrate & merge progress from Cloud Firestore when user signs in
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!user) {
+      hydratedUidRef.current = null;
+      return;
+    }
+
+    if (!isFirebaseConfigured || !db) {
+      hydratedUidRef.current = user.uid;
+      return;
+    }
+
+    const hydrate = async () => {
+      setSyncStatus('syncing');
+      try {
+        const userDocRef = doc(db, 'users', user.uid);
+        const snap = await getDoc(userDocRef);
+        const localGuest = readLocalState(STORAGE_KEY);
+        const localUser = readLocalState(`${STORAGE_KEY}-${user.uid}`);
+        const baseLocal = mergeProgress(localGuest, localUser, user.displayName || '');
+
+        let nextState = baseLocal;
+        if (snap.exists()) {
+          nextState = mergeProgress(baseLocal, snap.data(), user.displayName || '');
+        }
+
+        if (cancelled) return;
+        hydratedUidRef.current = user.uid;
+        setState(nextState);
+
+        await setDoc(
+          userDocRef,
+          { ...nextState, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+        if (!cancelled) setSyncStatus('synced');
+      } catch {
+        if (!cancelled) {
+          hydratedUidRef.current = user.uid;
+          setSyncStatus('offline');
+        }
+      }
+    };
+
+    hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  // Debounced cloud sync whenever signed-in progress changes
+  useEffect(() => {
+    if (!user || !isFirebaseConfigured || !db) return;
+    if (hydratedUidRef.current !== user.uid) return;
+
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+
+    saveTimerRef.current = setTimeout(async () => {
+      setSyncStatus('syncing');
+      try {
+        const userDocRef = doc(db, 'users', user.uid);
+        await setDoc(
+          userDocRef,
+          { ...state, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('offline');
+      }
+    }, 600);
+
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [state, user]);
+
+  const addActivity = (prev, entry) =>
+    [
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: new Date().toISOString(),
+        ...entry,
+      },
+      ...(prev.activityLog || []),
+    ].slice(0, 16);
 
   const appendToday = (prevDates = []) => {
     const today = getLocalDateKey();
@@ -284,22 +429,28 @@ export function ProgressProvider({ children }) {
     setState((prev) => ({ ...prev, studentName: name }));
   };
 
-  const resetProgress = () => {
-    setState({
-      ...DEFAULT_STATE,
-      lastActiveDate: getLocalDateKey(),
-    });
-  };
-
   const value = useMemo(() => {
     const levelInfo = computeLevel(state.xp);
     const streakInfo = computeStreakStats(state.activeDates);
     const bestPct = state.gameBestPct || DEFAULT_STATE.gameBestPct;
     const isGameMaster =
       (bestPct.outputPredictor || 0) > 80 && (bestPct.flexboxPuzzle || 0) > 80;
+    const effectiveSyncStatus = !user
+      ? 'guest'
+      : !isFirebaseConfigured || !db
+        ? 'offline'
+        : syncStatus;
+    const resetProgress = () => {
+      setState({
+        ...DEFAULT_STATE,
+        studentName: user?.displayName || '',
+        lastActiveDate: getLocalDateKey(),
+      });
+    };
     return {
       ...state,
       ...streakInfo,
+      syncStatus: effectiveSyncStatus,
       gameBestPct: bestPct,
       isGameMaster,
       ...levelInfo,
@@ -310,7 +461,7 @@ export function ProgressProvider({ children }) {
       setStudentName,
       resetProgress,
     };
-  }, [state]);
+  }, [state, syncStatus, user]);
 
   return <ProgressContext.Provider value={value}>{children}</ProgressContext.Provider>;
 }

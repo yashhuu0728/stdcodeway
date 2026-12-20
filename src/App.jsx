@@ -2,12 +2,14 @@ import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import AuthModal from './components/AuthModal';
 import Home from './pages/Home';
 import Courses from './pages/Courses';
 import Playground from './pages/Playground';
 import Games from './pages/Games';
 import Progress from './pages/Progress';
 import { ThemeProvider } from './context/ThemeContext';
+import { AuthProvider } from './context/AuthContext';
 import { ProgressProvider } from './context/ProgressContext';
 
 function ScrollToTop() {
@@ -34,6 +36,7 @@ function AppShell() {
         </Routes>
       </main>
       <Footer />
+      <AuthModal />
     </div>
   );
 }
@@ -41,11 +44,13 @@ function AppShell() {
 export default function App() {
   return (
     <ThemeProvider>
-      <ProgressProvider>
-        <BrowserRouter>
-          <AppShell />
-        </BrowserRouter>
-      </ProgressProvider>
+      <AuthProvider>
+        <ProgressProvider>
+          <BrowserRouter>
+            <AppShell />
+          </BrowserRouter>
+        </ProgressProvider>
+      </AuthProvider>
     </ThemeProvider>
   );
 }
