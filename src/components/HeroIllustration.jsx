@@ -97,6 +97,8 @@ export default function HeroIllustration() {
             { label: 'Java', cls: 'bg-blue-500/12 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' },
             { label: 'Python', cls: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' },
             { label: 'C', cls: 'bg-purple-500/12 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300' },
+            { label: 'C++', cls: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300' },
+            { label: 'JS', cls: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' },
             { label: 'HTML', cls: 'bg-sky-500/12 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300' },
             { label: 'CSS', cls: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300' },
           ].map((pill) => (

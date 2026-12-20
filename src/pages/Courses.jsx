@@ -19,6 +19,8 @@ const FILE_EXT = {
   java: 'Main.java',
   python: 'main.py',
   c: 'main.c',
+  cpp: 'main.cpp',
+  javascript: 'script.js',
   html: 'index.html',
   css: 'styles.css',
 };

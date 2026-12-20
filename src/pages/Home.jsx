@@ -18,7 +18,7 @@ const FEATURES = [
     to: '/courses',
     title: 'Bite-Sized Lessons',
     description:
-      'Clear explanations and copy-ready code examples across all 5 core student languages.',
+      'Clear explanations and copy-ready code examples across all 7 core student languages.',
     cta: 'Explore courses',
     icon: BookOpen,
     iconStyle: 'bg-blue-600/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400',
@@ -67,8 +67,8 @@ export default function Home() {
               </h1>
 
               <p className="mt-5 max-w-lg text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-                Master Java, Python, C, HTML, and CSS through interactive lessons, a hands-on
-                playground, and fast coding mini-games — all in one friendly workspace.
+                Master Java, Python, C, C++, JavaScript, HTML, and CSS through interactive lessons,
+                a hands-on playground, and fast coding mini-games — all in one friendly workspace.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3.5">
@@ -95,7 +95,7 @@ export default function Home() {
               <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-3 border-t border-slate-200/80 pt-6 text-sm dark:border-slate-800">
                 <div>
                   <span className="font-display text-xl font-extrabold text-slate-900 dark:text-white">
-                    5
+                    {LANGUAGES.length}
                   </span>
                   <span className="ml-1.5 text-slate-600 dark:text-slate-400">Languages</span>
                 </div>
@@ -131,7 +131,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 5 Languages Grid Section */}
+      {/* Languages Grid Section */}
       <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
           <div>
@@ -139,7 +139,7 @@ export default function Home() {
               Pick Your Language
             </h2>
             <p className="mt-2 max-w-xl text-base text-slate-600 dark:text-slate-400">
-              Start from scratch or sharpen your skills with five essential student tracks.
+              Start from scratch or sharpen your skills with seven essential student tracks.
             </p>
           </div>
           <Link
@@ -151,7 +151,7 @@ export default function Home() {
           </Link>
         </div>
 
-        {/* Balanced centered flex grid for the exact 5 language cards */}
+        {/* Balanced centered flex grid for all 7 language cards */}
         <div className="mt-10 flex flex-wrap justify-center gap-6">
           {LANGUAGES.map((lang) => (
             <div

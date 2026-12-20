@@ -163,4 +163,41 @@ int main() {
   return 0;
 }`,
   },
+  cpp: {
+    label: 'C++',
+    mode: 'simulator',
+    filename: 'main.cpp',
+    hint: 'Browser simulator supports cout << with strings, variables, arithmetic, endl, and simple for loops.',
+    starter: `#include <iostream>
+#include <string>
+using namespace std;
+
+int main() {
+  string name = "Student";
+  int xp = 180;
+
+  cout << "Welcome to stdcodeway C++!" << endl;
+  cout << name << " has " << xp << " XP" << endl;
+
+  for (int i = 1; i <= 3; i++) {
+    cout << "Round " << i << " bonus: " << i * 20 << endl;
+  }
+  return 0;
+}`,
+  },
+  javascript: {
+    label: 'JavaScript',
+    mode: 'js-live',
+    filename: 'script.js',
+    hint: 'Runs real JavaScript inside a sandboxed browser console! Use console.log() to inspect output.',
+    starter: `const quests = [50, 30, 80, 60];
+
+const getTotal = (list) => list.reduce((sum, n) => sum + n, 0);
+const totalXP = getTotal(quests);
+const rank = totalXP >= 200 ? "Pro Coder" : "Rising Star";
+
+console.log("Hello from live JavaScript!");
+console.log(\`Total XP: \${totalXP}\`);
+console.log(\`Rank unlocked: \${rank}\`);`,
+  },
 };

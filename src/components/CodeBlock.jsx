@@ -13,6 +13,12 @@ function tokenizeLine(line, langKey) {
   } else if (langKey === 'python') {
     pattern =
       /(#.*$)|(f?"(?:\\.|[^"\\])*"|f?'(?:\\.|[^'\\])*')|(\b(?:def|return|for|in|if|elif|else|import|from|True|False|None|and|or|not|print|range|len|int|str|list)\b)|(\b\d+(?:\.\d+)?\b)/g;
+  } else if (langKey === 'cpp') {
+    pattern =
+      /(\/\/.*$)|(#include\s*<[^>]+>)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:int|float|double|char|bool|void|string|using|namespace|std|cout|cin|endl|return|if|else|for|while|const|true|false)\b)|(\b\d+(?:\.\d+)?\b)/g;
+  } else if (langKey === 'javascript') {
+    pattern =
+      /(\/\/.*$)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:const|let|var|function|return|for|of|in|if|else|true|false|null|undefined|console|new|typeof)\b|=>)|(\b\d+(?:\.\d+)?\b)/g;
   } else if (langKey === 'c') {
     pattern =
       /(\/\/.*$)|(#include\s*<[^>]+>)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:int|float|double|char|void|return|if|else|for|while|const|struct|printf|strlen|strcmp|sizeof)\b)|(\b\d+(?:\.\d+)?\b)/g;
@@ -50,11 +56,12 @@ function tokenizeLine(line, langKey) {
       else if (match[6]) cls = 'text-emerald-300';
       else if (match[7]) cls = 'text-amber-300';
     } else {
+      const hasInclude = langKey === 'c' || langKey === 'cpp';
       if (match[1]) cls = 'text-slate-500 italic';
-      else if (langKey === 'c' && match[2]) cls = 'text-purple-300';
-      else if ((langKey === 'c' ? match[3] : match[2])) cls = 'text-emerald-300';
-      else if ((langKey === 'c' ? match[4] : match[3])) cls = 'text-purple-300';
-      else if ((langKey === 'c' ? match[5] : match[4])) cls = 'text-amber-300';
+      else if (hasInclude && match[2]) cls = 'text-purple-300';
+      else if ((hasInclude ? match[3] : match[2])) cls = 'text-emerald-300';
+      else if ((hasInclude ? match[4] : match[3])) cls = 'text-purple-300';
+      else if ((hasInclude ? match[5] : match[4])) cls = 'text-amber-300';
     }
 
     tokens.push(
@@ -77,7 +84,9 @@ export default function CodeBlock({ code, filename = 'example', language = 'code
   const langKey = useMemo(() => {
     const l = language.toLowerCase();
     if (l.includes('python')) return 'python';
+    if (l.includes('javascript') || l === 'js') return 'javascript';
     if (l.includes('java')) return 'java';
+    if (l.includes('c++') || l === 'cpp') return 'cpp';
     if (l === 'c') return 'c';
     if (l.includes('html')) return 'html';
     if (l.includes('css')) return 'css';

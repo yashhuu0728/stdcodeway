@@ -152,6 +152,35 @@ export const BUG_CHALLENGES = [
     bugLine: 3,
     fixExplanation: 'Line 4 should be `display: flex;` — there is no `flex-box` value.',
   },
+  {
+    id: 'b6',
+    language: 'C++',
+    title: 'Reversed Stream Operator',
+    description: 'Find the line that sends output the wrong way.',
+    lines: [
+      '#include <iostream>',
+      'using namespace std;',
+      'int main() {',
+      '  cout >> "Hello C++" << endl;',
+      '  return 0;',
+      '}',
+    ],
+    bugLine: 3,
+    fixExplanation: 'Line 4 uses >> (input) instead of << (output): `cout << "Hello C++" << endl;`.',
+  },
+  {
+    id: 'b7',
+    language: 'JavaScript',
+    title: 'Reassigning a Constant',
+    description: 'One line throws a TypeError at runtime. Which one?',
+    lines: [
+      'const score = 10;',
+      'score = score + 5;',
+      'console.log(score);',
+    ],
+    bugLine: 1,
+    fixExplanation: 'Line 2 reassigns a const variable — declare `let score = 10;` if it needs to change.',
+  },
 ];
 
 export const MATCH_PAIRS = [
@@ -217,6 +246,24 @@ export const OUTPUT_CHALLENGES = [
     options: ['30', '40', '50', '60'],
     answer: 1,
     explanation: 'arr[0] is 10 and arr[2] is 30, so arr[1] becomes 10 + 30 = 40.',
+  },
+  {
+    id: 'op-7',
+    language: 'C++',
+    filename: 'predict.cpp',
+    code: `int n = 2;\nfor (int i = 1; i <= 3; i++) {\n  n *= 2;\n}\ncout << n << endl;`,
+    options: ['8', '12', '16', '32'],
+    answer: 2,
+    explanation: 'n doubles three times: 2 -> 4 -> 8 -> 16.',
+  },
+  {
+    id: 'op-8',
+    language: 'JavaScript',
+    filename: 'predict.js',
+    code: `const arr = [1, 2, 3];\nconst doubled = arr.map((x) => x * 2);\nconsole.log(doubled[1] + doubled[2]);`,
+    options: ['5', '6', '10', '12'],
+    answer: 2,
+    explanation: 'doubled is [2, 4, 6], so doubled[1] + doubled[2] = 4 + 6 = 10.',
   },
 ];
 

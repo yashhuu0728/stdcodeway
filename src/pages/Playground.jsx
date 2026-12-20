@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Check,
@@ -12,7 +12,43 @@ import { PLAYGROUND_TEMPLATES } from '../data/playgroundTemplates';
 import { simulateCode } from '../utils/codeRunner';
 import { useProgress } from '../context/ProgressContext';
 
-const LANG_ORDER = ['html', 'css', 'python', 'java', 'c'];
+const LANG_ORDER = ['html', 'css', 'javascript', 'python', 'java', 'c', 'cpp'];
+
+function buildJsSandboxDoc(userCode, runId) {
+  const safeCode = userCode.replace(/<\/script>/gi, '<\\/script>');
+  return `<!doctype html>
+<html>
+  <body>
+    <script>
+      (function () {
+        const runId = ${runId};
+        const formatArg = (val) => {
+          if (typeof val === 'string') return val;
+          if (val === undefined) return 'undefined';
+          if (val === null) return 'null';
+          if (typeof val === 'object') {
+            try { return JSON.stringify(val); } catch { return String(val); }
+          }
+          return String(val);
+        };
+        const post = (kind, text) => {
+          parent.postMessage({ source: 'stdcodeway-js', runId, kind, text }, '*');
+        };
+        console.log = (...args) => post('log', args.map(formatArg).join(' '));
+        console.warn = (...args) => post('warn', args.map(formatArg).join(' '));
+        console.error = (...args) => post('error', args.map(formatArg).join(' '));
+        try {
+          ${safeCode}
+        } catch (err) {
+          post('error', err && err.message ? err.name + ': ' + err.message : String(err));
+        } finally {
+          post('done', '');
+        }
+      })();
+    </script>
+  </body>
+</html>`;
+}
 
 export default function Playground() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -25,6 +61,9 @@ export default function Playground() {
     Object.fromEntries(LANG_ORDER.map((k) => [k, PLAYGROUND_TEMPLATES[k].starter]))
   );
   const [consoleResult, setConsoleResult] = useState(null);
+  const [jsLogs, setJsLogs] = useState([]);
+  const [jsSandbox, setJsSandbox] = useState({ runId: 0, srcDoc: '' });
+  const jsStartRef = useRef(0);
   const [runPulse, setRunPulse] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -32,10 +71,30 @@ export default function Playground() {
   const template = PLAYGROUND_TEMPLATES[activeLang];
   const code = codeByLang[activeLang];
 
+  useEffect(() => {
+    const onMessage = (event) => {
+      const data = event.data;
+      if (!data || data.source !== 'stdcodeway-js') return;
+      if (data.runId !== jsSandbox.runId) return;
+
+      if (data.kind === 'done') {
+        const elapsedMs = Math.max(1, Math.round(performance.now() - jsStartRef.current));
+        setConsoleResult({ ok: true, elapsedMs, output: '' });
+        return;
+      }
+
+      setJsLogs((prev) => [...prev, { kind: data.kind, text: data.text }]);
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [jsSandbox.runId]);
+
   const handleLangChange = (langKey) => {
     setActiveLang(langKey);
     setSearchParams({ lang: langKey });
     setConsoleResult(null);
+    setJsLogs([]);
   };
 
   const handleRun = () => {
@@ -46,6 +105,15 @@ export default function Playground() {
     if (template.mode === 'simulator') {
       const result = simulateCode(activeLang, code);
       setConsoleResult(result);
+    } else if (template.mode === 'js-live') {
+      const nextRunId = jsSandbox.runId + 1;
+      jsStartRef.current = performance.now();
+      setJsLogs([]);
+      setConsoleResult(null);
+      setJsSandbox({
+        runId: nextRunId,
+        srcDoc: buildJsSandboxDoc(code, nextRunId),
+      });
     }
   };
 
@@ -55,6 +123,7 @@ export default function Playground() {
       [activeLang]: template.starter,
     }));
     setConsoleResult(null);
+    setJsLogs([]);
   };
 
   const handleCopy = async () => {
@@ -75,6 +144,20 @@ export default function Playground() {
     return `<!doctype html><html><head><style>${code}</style></head><body>${template.companionHtml}</body></html>`;
   }, [activeLang, code, template]);
 
+  const modeLabel =
+    template.mode === 'web'
+      ? 'Live Sandboxed Browser Preview'
+      : template.mode === 'js-live'
+        ? 'Live Sandboxed JS Console'
+        : 'Safe Client-Side Simulator';
+
+  const outputHeading =
+    template.mode === 'web'
+      ? 'Live Preview'
+      : template.mode === 'js-live'
+        ? 'Live JavaScript Console'
+        : 'Simulated Console Output';
+
   return (
     <div className="animate-fade-up mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -83,16 +166,14 @@ export default function Playground() {
             Code Playground
           </h1>
           <p className="mt-2 text-base text-slate-600 dark:text-slate-400">
-            Write, tweak, and experiment right in your browser. HTML &amp; CSS update live!
+            Write, tweak, and experiment in 7 languages right in your browser. HTML, CSS &amp; JavaScript run live!
           </p>
         </div>
 
         {/* Mode Badge */}
         <span className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
           <Info className="h-3.5 w-3.5 text-blue-500" />
-          {template.mode === 'web'
-            ? 'Live Sandboxed Browser Preview'
-            : 'Safe Client-Side Simulator'}
+          {modeLabel}
         </span>
       </div>
 
@@ -196,9 +277,9 @@ export default function Playground() {
           <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/90">
             <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
               <Terminal className="h-4 w-4 text-emerald-500" />
-              {template.mode === 'web' ? 'Live Preview' : 'Simulated Console Output'}
+              {outputHeading}
             </span>
-            {consoleResult && template.mode === 'simulator' && (
+            {consoleResult && template.mode !== 'web' && (
               <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                 Ran in {consoleResult.elapsedMs}ms
               </span>
@@ -212,6 +293,46 @@ export default function Playground() {
               sandbox="allow-scripts"
               className="h-[380px] w-full border-0 bg-white"
             />
+          ) : template.mode === 'js-live' ? (
+            <div className="custom-scroll h-[380px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed">
+              {jsSandbox.runId === 0 ? (
+                <p className="text-slate-500">
+                  Press <strong className="text-emerald-400">Run Code</strong> to execute your
+                  JavaScript live in a sandboxed browser console.
+                </p>
+              ) : jsLogs.length === 0 && consoleResult ? (
+                <p className="text-slate-400">
+                  (Finished with no console output — add a <span className="text-emerald-300">console.log(...)</span> call!)
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {jsLogs.map((entry, idx) => (
+                    <div
+                      key={idx}
+                      className={`whitespace-pre-wrap ${
+                        entry.kind === 'error'
+                          ? 'text-rose-400'
+                          : entry.kind === 'warn'
+                            ? 'text-amber-300'
+                            : 'text-emerald-300'
+                      }`}
+                    >
+                      <span className="mr-2 select-none opacity-50">&gt;</span>
+                      {entry.text}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {jsSandbox.runId > 0 && (
+                <iframe
+                  key={jsSandbox.runId}
+                  title="JavaScript execution sandbox"
+                  srcDoc={jsSandbox.srcDoc}
+                  sandbox="allow-scripts"
+                  className="hidden"
+                />
+              )}
+            </div>
           ) : (
             <div className="custom-scroll h-[380px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed text-emerald-300">
               {consoleResult ? (

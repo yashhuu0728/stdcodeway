@@ -1024,6 +1024,297 @@ export const LANGUAGES = [
       },
     ],
   },
+  {
+    id: 'cpp',
+    name: 'C++',
+    shortCode: 'C+',
+    tagline: 'Blazing-fast performance for games, systems, and DSA.',
+    description:
+      'Step up from C with iostream, clean strings, functions, and problem-solving skills loved in competitive coding and game engines.',
+    level: 'Beginner Friendly',
+    duration: '5 hrs',
+    accent: 'blue',
+    badgeBg: 'bg-indigo-600 text-white',
+    softBg: 'bg-indigo-500/10 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
+    ringColor: 'group-hover:border-indigo-500/50',
+    barColor: 'bg-indigo-600 dark:bg-indigo-400',
+    iconBg: 'from-indigo-600 to-blue-500',
+    lessons: [
+      {
+        id: 'cpp-1',
+        level: 'Beginner',
+        title: 'Intro & Syntax',
+        duration: '10 min',
+        summary: 'Print text cleanly using <iostream> and cout.',
+        concept:
+          'C++ builds on C with modern tools for fast, structured programs. Include <iostream> to print to the screen with cout <<, and add using namespace std; so you can skip writing std:: before cout and endl.',
+        code: `#include <iostream>\nusing namespace std;\n\nint main() {\n  cout << "Hello, C++ coder!" << endl;\n  cout << "Ready for stdcodeway." << endl;\n  return 0;\n}`,
+        tip: 'Think of << as arrows pushing data out to the screen (cout).',
+        quiz: [
+          {
+            question: 'Which header lets you use cout in C++?',
+            options: ['<stdio.h>', '<iostream>', '<string>', '<vector>'],
+            answer: 1,
+            explanation: '<iostream> provides standard input/output streams like cout and cin.',
+          },
+          {
+            question: 'Which operator sends text to cout in C++?',
+            options: ['>>', '<<', '->', '::'],
+            answer: 1,
+            explanation: 'The insertion operator (<<) sends values into the output stream.',
+          },
+        ],
+      },
+      {
+        id: 'cpp-2',
+        level: 'Beginner',
+        title: 'Variables & Data Types',
+        duration: '12 min',
+        summary: 'Store numbers, decimals, booleans, and real strings in C++.',
+        concept:
+          'Just like Java, C++ uses explicit types: int for whole numbers, double for decimals, bool for true/false, and string (via <string>) for text — much easier to work with than raw C char arrays.',
+        code: `#include <iostream>\n#include <string>\nusing namespace std;\n\nint main() {\n  string player = "Riya";\n  int level = 4;\n  double accuracy = 92.5;\n  bool online = true;\n\n  cout << player << " | Level " << level << endl;\n  cout << "Accuracy: " << accuracy << "% | Online: " << online << endl;\n  return 0;\n}`,
+        tip: 'By default, cout prints bool values as 1 (true) and 0 (false).',
+        quiz: [
+          {
+            question: 'Which keyword declares a true/false variable in C++?',
+            options: ['boolean', 'bool', 'bit', 'flag'],
+            answer: 1,
+            explanation: 'C++ spells the boolean type bool.',
+          },
+          {
+            question: 'What does cout print for bool online = true; by default?',
+            options: ['true', 'YES', '1', 'on'],
+            answer: 2,
+            explanation: 'Without boolalpha, C++ prints true as 1 and false as 0.',
+          },
+        ],
+      },
+      {
+        id: 'cpp-3',
+        level: 'Beginner',
+        title: 'Loops & Conditions',
+        duration: '14 min',
+        summary: 'Combine if/else decisions with clean for loops in C++.',
+        concept:
+          'C++ uses if, else if, and else to branch logic and for loops to repeat blocks a set number of times. Put a condition inside a loop to react differently to every item or round.',
+        code: `#include <iostream>\nusing namespace std;\n\nint main() {\n  for (int round = 1; round <= 4; round++) {\n    if (round == 4) {\n      cout << "Final Boss Round!" << endl;\n    } else {\n      cout << "Round " << round << " cleared" << endl;\n    }\n  }\n  return 0;\n}`,
+        tip: 'Use == to compare values inside an if condition; single = assigns.',
+        quiz: [
+          {
+            question: 'How many times does the loop above print output?',
+            options: ['3 times', '4 times', '5 times', '1 time'],
+            answer: 1,
+            explanation: 'It runs for round = 1, 2, 3, and 4 — four lines total.',
+          },
+          {
+            question: 'What prints when round equals 4?',
+            options: ['Round 4 cleared', 'Final Boss Round!', 'Nothing', 'Error'],
+            answer: 1,
+            explanation: 'When round == 4 is true, the if branch runs instead of else.',
+          },
+        ],
+      },
+      {
+        id: 'cpp-4',
+        level: 'Beginner',
+        title: 'Functions',
+        duration: '14 min',
+        summary: 'Write reusable C++ functions with return types and parameters.',
+        concept:
+          'Functions break big programs into named, testable pieces. Write the return type (like int or string), the function name, and typed parameters in parentheses, then send back a result using return.',
+        code: `#include <iostream>\nusing namespace std;\n\nint calcXP(int lessons, int bonus) {\n  return lessons * 50 + bonus;\n}\n\nint main() {\n  int total = calcXP(3, 40);\n  cout << "Total XP: " << total << endl;\n  return 0;\n}`,
+        tip: 'Define helper functions above main() so the compiler knows about them first.',
+        quiz: [
+          {
+            question: 'What does calcXP(3, 40) return?',
+            options: ['120', '150', '190', '200'],
+            answer: 2,
+            explanation: '3 * 50 + 40 = 150 + 40 = 190.',
+          },
+          {
+            question: 'Which return type is used when a function returns nothing?',
+            options: ['none', 'null', 'empty', 'void'],
+            answer: 3,
+            explanation: 'Use void when a function performs an action without returning a value.',
+          },
+        ],
+      },
+      {
+        id: 'cpp-5',
+        level: 'Beginner',
+        title: 'Mini-Project: Score Tracker',
+        duration: '18 min',
+        summary: 'Build a small grade & score tracker using arrays, loops, and functions.',
+        concept:
+          'Put everything together! This mini-project stores quiz scores in an array, loops through them to calculate the total and average, and calls a helper function to award a student grade label.',
+        code: `#include <iostream>\n#include <string>\nusing namespace std;\n\nstring getGrade(int avg) {\n  if (avg >= 90) return "A";\n  if (avg >= 75) return "B";\n  return "C";\n}\n\nint main() {\n  int scores[3] = {88, 94, 91};\n  int sum = 0;\n\n  for (int i = 0; i < 3; i++) {\n    sum += scores[i];\n  }\n\n  int avg = sum / 3;\n  cout << "Average: " << avg << endl;\n  cout << "Grade: " << getGrade(avg) << endl;\n  return 0;\n}`,
+        tip: 'Try changing the scores in the Playground simulator to test grades A, B, and C!',
+        quiz: [
+          {
+            question: 'What is the average printed for {88, 94, 91}?',
+            options: ['88', '90', '91', '94'],
+            answer: 2,
+            explanation: '88 + 94 + 91 = 273, and 273 / 3 = 91.',
+          },
+          {
+            question: 'Which grade does getGrade(82) return?',
+            options: ['"A"', '"B"', '"C"', '"D"'],
+            answer: 1,
+            explanation: '82 is less than 90, so the second condition (avg >= 75) returns "B".',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'javascript',
+    name: 'JavaScript',
+    shortCode: 'JS',
+    tagline: 'Bring websites to life with real interactive logic.',
+    description:
+      'Power buttons, games, APIs, and full-stack web apps with the language built directly into every browser.',
+    level: 'Beginner Friendly',
+    duration: '5 hrs',
+    accent: 'emerald',
+    badgeBg: 'bg-emerald-600 text-white',
+    softBg: 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    ringColor: 'group-hover:border-emerald-500/50',
+    barColor: 'bg-emerald-500',
+    iconBg: 'from-emerald-500 to-blue-600',
+    lessons: [
+      {
+        id: 'js-1',
+        level: 'Beginner',
+        title: 'Intro & Syntax',
+        duration: '8 min',
+        summary: 'Print messages right in the browser console with console.log().',
+        concept:
+          'JavaScript runs right inside every web browser — no compiler needed! Use console.log() to inspect values, debug logic, and test code instantly. Single-line comments start with //.',
+        code: `// My first JavaScript program\nconsole.log("Hello, stdcodeway!");\nconsole.log("2 + 3 =", 2 + 3);`,
+        tip: 'Semicolons are optional in JS, though keeping them consistent prevents surprises.',
+        quiz: [
+          {
+            question: 'Which command prints output to the browser console?',
+            options: ['print()', 'cout <<', 'console.log()', 'System.out.println()'],
+            answer: 2,
+            explanation: 'JavaScript uses console.log(...) to output values.',
+          },
+          {
+            question: 'How do you write a single-line comment in JavaScript?',
+            options: ['# comment', '// comment', '<!-- comment -->', '** comment'],
+            answer: 1,
+            explanation: 'Two forward slashes (//) start a single-line comment.',
+          },
+        ],
+      },
+      {
+        id: 'js-2',
+        level: 'Beginner',
+        title: 'Variables & Template Strings',
+        duration: '10 min',
+        summary: 'Store changing data with let, constants with const, and build strings cleanly.',
+        concept:
+          'Prefer const for values that should not be reassigned and let for values that change (like a score or counter). Wrap strings in backticks (`) to embed variables with ${name}.',
+        code: `const student = "Kabir";\nlet xp = 120;\nxp = xp + 50;\n\nconsole.log(\`\${student} now has \${xp} XP!\`);`,
+        tip: 'Avoid var in modern JavaScript — stick to const and let.',
+        quiz: [
+          {
+            question: 'Which keyword declares a variable that cannot be reassigned?',
+            options: ['let', 'const', 'var', 'mut'],
+            answer: 1,
+            explanation: 'const prevents reassigning the variable reference.',
+          },
+          {
+            question: 'Which quotes enable ${variable} interpolation in JS?',
+            options: ['Single quotes', 'Double quotes', 'Backticks ` `', 'Angle brackets'],
+            answer: 2,
+            explanation: 'Template literals use backticks (`) with ${...} placeholders.',
+          },
+        ],
+      },
+      {
+        id: 'js-3',
+        level: 'Beginner',
+        title: 'Loops & Conditions',
+        duration: '12 min',
+        summary: 'Make smart decisions with === and repeat actions with for loops.',
+        concept:
+          'Use strict equality (===) in JavaScript so values must match both value and type. Pair if/else with for loops to process arrays and game rounds.',
+        code: `const scores = [40, 85, 62];\n\nfor (let i = 0; i < scores.length; i++) {\n  if (scores[i] >= 60) {\n    console.log(\`Test \${i + 1}: Passed (\${scores[i]})\`);\n  } else {\n    console.log(\`Test \${i + 1}: Try again\`);\n  }\n}`,
+        tip: 'Always prefer === over == to avoid sneaky type conversion bugs.',
+        quiz: [
+          {
+            question: 'Why prefer === instead of == in JavaScript?',
+            options: [
+              '=== is shorter',
+              '=== checks both value and type',
+              '== only works on strings',
+              '== causes syntax errors',
+            ],
+            answer: 1,
+            explanation: 'Strict equality (===) ensures 5 === "5" is false instead of coercing types.',
+          },
+          {
+            question: 'How many tests pass (>= 60) in [40, 85, 62]?',
+            options: ['1', '2', '3', '0'],
+            answer: 1,
+            explanation: '85 and 62 are both >= 60, so 2 tests pass.',
+          },
+        ],
+      },
+      {
+        id: 'js-4',
+        level: 'Beginner',
+        title: 'Functions & Arrow Syntax',
+        duration: '14 min',
+        summary: 'Write classic functions and short modern arrow functions.',
+        concept:
+          'Functions package reusable logic. Modern JavaScript also offers compact arrow functions like const double = (n) => n * 2 — super clean for callbacks and array helpers.',
+        code: `function greet(name) {\n  return \`Welcome back, \${name}!\`;\n}\n\nconst addBonus = (xp, bonus) => xp + bonus;\n\nconsole.log(greet("Ananya"));\nconsole.log("Updated XP:", addBonus(100, 35));`,
+        tip: 'Single-expression arrow functions return automatically without writing return.',
+        quiz: [
+          {
+            question: 'What does const square = (n) => n * n; return for square(4)?',
+            options: ['8', '16', '4', 'undefined'],
+            answer: 1,
+            explanation: '4 * 4 evaluates to 16 and returns automatically.',
+          },
+          {
+            question: 'Which symbol defines an arrow function in JavaScript?',
+            options: ['->', '=>', '::', '>>'],
+            answer: 1,
+            explanation: 'JavaScript arrow functions use the fat arrow (=>).',
+          },
+        ],
+      },
+      {
+        id: 'js-5',
+        level: 'Beginner',
+        title: 'Mini-Project: XP Rank Calculator',
+        duration: '16 min',
+        summary: 'Combine arrays, loops, arrow functions, and conditions into a live rank tool.',
+        concept:
+          'This mini-project totals a list of quest rewards using a for...of loop, checks the player’s XP tier, and logs a personalized rank summary — run it live in the JS Playground!',
+        code: `const quests = [50, 30, 80, 60];\n\nconst getTotal = (list) => {\n  let total = 0;\n  for (const pts of list) {\n    total += pts;\n  }\n  return total;\n};\n\nconst totalXP = getTotal(quests);\nconst rank = totalXP >= 200 ? "Pro Coder" : "Rising Star";\n\nconsole.log(\`Total XP: \${totalXP}\`);\nconsole.log(\`Rank unlocked: \${rank}\`);`,
+        tip: 'Open this in the Playground to tweak quests and watch live JS output immediately!',
+        quiz: [
+          {
+            question: 'What is totalXP for [50, 30, 80, 60]?',
+            options: ['160', '200', '220', '240'],
+            answer: 2,
+            explanation: '50 + 30 + 80 + 60 = 220 XP.',
+          },
+          {
+            question: 'Which rank is unlocked when totalXP is 220?',
+            options: ['"Rising Star"', '"Pro Coder"', '"Beginner"', 'Nothing'],
+            answer: 1,
+            explanation: 'Since 220 >= 200, the ternary expression picks "Pro Coder".',
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 export const TOTAL_LESSONS = LANGUAGES.reduce((sum, lang) => sum + lang.lessons.length, 0);

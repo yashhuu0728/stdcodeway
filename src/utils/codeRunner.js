@@ -305,19 +305,132 @@ function runC(code) {
   return output;
 }
 
+function evalCppStream(expr, vars) {
+  // Split properly on "<<" operator
+  const streamParts = [];
+  let buf = '';
+  let quote = null;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (quote) {
+      buf += ch;
+      if (ch === quote && expr[i - 1] !== '\\') quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      buf += ch;
+    } else if (ch === '<' && expr[i + 1] === '<') {
+      if (buf.trim()) streamParts.push(buf.trim());
+      buf = '';
+      i++;
+    } else {
+      buf += ch;
+    }
+  }
+  if (buf.trim()) streamParts.push(buf.trim());
+
+  let out = '';
+  for (const raw of streamParts) {
+    const token = raw.replace(/;\s*$/, '').trim();
+    if (!token || token === 'endl' || token === 'std::endl') continue;
+    const q = unquote(token);
+    if (q !== null) out += q;
+    else if (token in vars) out += String(vars[token]);
+    else {
+      const math = safeEvalArithmetic(token, vars);
+      out += math !== null ? String(math) : token;
+    }
+  }
+  return out.replace(/\n$/, '');
+}
+
+function runCpp(code) {
+  const vars = {};
+  const output = [];
+  const lines = code.replace(/\r\n/g, '\n').split('\n');
+
+  let i = 0;
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith('//') ||
+      trimmed.startsWith('#include') ||
+      trimmed.startsWith('using namespace')
+    ) {
+      i++;
+      continue;
+    }
+
+    const varMatch = trimmed.match(
+      /^(?:std::)?(?:string|int|float|double|long|bool|char)\s+([a-zA-Z_]\w*)\s*=\s*(.+?);$/
+    );
+    if (varMatch) {
+      const [, name, raw] = varMatch;
+      const q = unquote(raw);
+      if (q !== null) vars[name] = q;
+      else if (raw === 'true') vars[name] = 1;
+      else if (raw === 'false') vars[name] = 0;
+      else {
+        const num = safeEvalArithmetic(raw, vars);
+        vars[name] = num !== null ? num : raw;
+      }
+      i++;
+      continue;
+    }
+
+    const forMatch = trimmed.match(
+      /^for\s*\(\s*int\s+([a-zA-Z_]\w*)\s*=\s*(\d+)\s*;\s*\1\s*(<=|<)\s*(\d+)\s*;\s*\1\+\+\s*\)\s*\{?$/
+    );
+    if (forMatch) {
+      const [, loopVar, startStr, op, endStr] = forMatch;
+      const start = Number(startStr);
+      const end = Number(endStr);
+      const body = [];
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trim().startsWith('}')) {
+        if (lines[j].trim()) body.push(lines[j].trim());
+        j++;
+      }
+      let guard = 0;
+      for (let v = start; op === '<=' ? v <= end : v < end; v++) {
+        if (++guard > 30) {
+          output.push('... (loop output capped at 30 lines)');
+          break;
+        }
+        vars[loopVar] = v;
+        for (const bl of body) {
+          const cm = bl.match(/^(?:std::)?cout\s*<<\s*(.+?);?$/);
+          if (cm) output.push(evalCppStream(cm[1], vars));
+        }
+      }
+      i = j + 1;
+      continue;
+    }
+
+    const coutMatch = trimmed.match(/^(?:std::)?cout\s*<<\s*(.+?);?$/);
+    if (coutMatch) {
+      output.push(evalCppStream(coutMatch[1], vars));
+    }
+    i++;
+  }
+
+  return output;
+}
+
 export function simulateCode(languageId, code) {
   const start = performance.now();
   let lines = [];
   if (languageId === 'python') lines = runPython(code);
   else if (languageId === 'java') lines = runJava(code);
   else if (languageId === 'c') lines = runC(code);
+  else if (languageId === 'cpp') lines = runCpp(code);
   const elapsedMs = Math.max(1, Math.round(performance.now() - start));
 
   if (lines.length === 0) {
     return {
       ok: true,
       elapsedMs,
-      output: '(No printable output detected — try using print(), System.out.println(), or printf().)',
+      output: '(No printable output detected — try using print(), System.out.println(), printf(), or cout <<.)',
     };
   }
 

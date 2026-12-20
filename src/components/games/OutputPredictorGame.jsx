@@ -94,7 +94,7 @@ export default function OutputPredictorGame({ onFinish }) {
         <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
           {passedTarget
             ? 'Over 80% achieved! That counts toward the Game Master badge.'
-            : 'Score above 80% (5/6 or 6/6) to qualify for the Game Master badge.'}
+            : `Score above 80% (at least ${Math.floor(OUTPUT_CHALLENGES.length * 0.8) + 1}/${OUTPUT_CHALLENGES.length}) to qualify for the Game Master badge.`}
         </p>
         <button
           type="button"
