@@ -1,8 +1,93 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+
+function tokenizeLine(line, langKey) {
+  const tokens = [];
+  let pattern;
+
+  if (langKey === 'html') {
+    pattern = /(<!--.*?-->)|("[^"]*"|'[^']*')|(<\/?[a-zA-Z0-9-]+|\/?>)|(\s[a-zA-Z-]+(?==))/g;
+  } else if (langKey === 'css') {
+    pattern =
+      /(\/\*.*?\*\/)|(@media|@import|:root|:hover)|("[^"]*"|'[^']*')|(--[a-zA-Z-]+)|([a-zA-Z-]+(?=\s*:))|(#[0-9a-fA-F]{3,8}\b)|(\b\d+(?:\.\d+)?(?:px|rem|em|%|fr|s|ms|vw|vh)?\b)/g;
+  } else if (langKey === 'python') {
+    pattern =
+      /(#.*$)|(f?"(?:\\.|[^"\\])*"|f?'(?:\\.|[^'\\])*')|(\b(?:def|return|for|in|if|elif|else|import|from|True|False|None|and|or|not|print|range|len|int|str|list)\b)|(\b\d+(?:\.\d+)?\b)/g;
+  } else if (langKey === 'c') {
+    pattern =
+      /(\/\/.*$)|(#include\s*<[^>]+>)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:int|float|double|char|void|return|if|else|for|while|const|struct|printf|strlen|strcmp|sizeof)\b)|(\b\d+(?:\.\d+)?\b)/g;
+  } else {
+    // Java and default C-like
+    pattern =
+      /(\/\/.*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:public|private|class|static|void|int|double|float|boolean|char|String|ArrayList|Integer|new|return|if|else|for|while|true|false|import|System|Math)\b)|(\b\d+(?:\.\d+)?\b)/g;
+  }
+
+  let lastIndex = 0;
+  let match;
+  let idx = 0;
+
+  while ((match = pattern.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push(
+        <span key={`t-${idx++}`}>{line.slice(lastIndex, match.index)}</span>
+      );
+    }
+
+    const text = match[0];
+    let cls = 'text-slate-100';
+
+    if (langKey === 'html') {
+      if (match[1]) cls = 'text-slate-500 italic';
+      else if (match[2]) cls = 'text-emerald-300';
+      else if (match[3]) cls = 'text-sky-300';
+      else if (match[4]) cls = 'text-purple-300';
+    } else if (langKey === 'css') {
+      if (match[1]) cls = 'text-slate-500 italic';
+      else if (match[2]) cls = 'text-purple-300';
+      else if (match[3]) cls = 'text-emerald-300';
+      else if (match[4]) cls = 'text-cyan-300';
+      else if (match[5]) cls = 'text-sky-300';
+      else if (match[6]) cls = 'text-emerald-300';
+      else if (match[7]) cls = 'text-amber-300';
+    } else {
+      if (match[1]) cls = 'text-slate-500 italic';
+      else if (langKey === 'c' && match[2]) cls = 'text-purple-300';
+      else if ((langKey === 'c' ? match[3] : match[2])) cls = 'text-emerald-300';
+      else if ((langKey === 'c' ? match[4] : match[3])) cls = 'text-purple-300';
+      else if ((langKey === 'c' ? match[5] : match[4])) cls = 'text-amber-300';
+    }
+
+    tokens.push(
+      <span key={`m-${idx++}`} className={cls}>
+        {text}
+      </span>
+    );
+    lastIndex = pattern.lastIndex;
+  }
+
+  if (lastIndex < line.length) {
+    tokens.push(<span key={`end-${idx++}`}>{line.slice(lastIndex)}</span>);
+  }
+
+  return tokens.length ? tokens : ' ';
+}
 
 export default function CodeBlock({ code, filename = 'example', language = 'code' }) {
   const [copied, setCopied] = useState(false);
+  const langKey = useMemo(() => {
+    const l = language.toLowerCase();
+    if (l.includes('python')) return 'python';
+    if (l.includes('java')) return 'java';
+    if (l === 'c') return 'c';
+    if (l.includes('html')) return 'html';
+    if (l.includes('css')) return 'css';
+    return 'java';
+  }, [language]);
+
+  const highlightedLines = useMemo(
+    () => code.split('\n').map((line) => tokenizeLine(line, langKey)),
+    [code, langKey]
+  );
 
   const handleCopy = async () => {
     try {
@@ -50,7 +135,13 @@ export default function CodeBlock({ code, filename = 'example', language = 'code
         </button>
       </div>
       <pre className="custom-scroll overflow-x-auto p-4 text-sm leading-relaxed text-slate-100 sm:p-5">
-        <code>{code}</code>
+        <code>
+          {highlightedLines.map((lineTokens, i) => (
+            <div key={i} className="min-h-[1.5em]">
+              {lineTokens}
+            </div>
+          ))}
+        </code>
       </pre>
     </div>
   );

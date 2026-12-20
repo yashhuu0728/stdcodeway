@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Award,
   BookOpen,
+  CheckCircle2,
   Flame,
   Gamepad2,
   RotateCcw,
@@ -10,6 +11,7 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
+import CertificateGenerator from '../components/CertificateGenerator';
 import { LANGUAGES, TOTAL_LESSONS } from '../data/languages';
 import { useProgress } from '../context/ProgressContext';
 
@@ -22,10 +24,17 @@ export default function Progress() {
     nextLevelXp,
     progressPct,
     streak,
+    longestStreak,
+    qualifiedToday,
+    last7Days,
     completedLessons,
+    studentName,
+    setStudentName,
     playgroundRuns,
     gamesPlayed,
     gameHighScores,
+    gameBestPct,
+    isGameMaster,
     activityLog,
     resetProgress,
   } = useProgress();
@@ -53,6 +62,13 @@ export default function Progress() {
       accent: 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400',
     },
     {
+      id: 'game-master',
+      title: 'Game Master',
+      desc: 'Score > 80% in Output Predictor & Flexbox Frog',
+      unlocked: isGameMaster,
+      accent: 'bg-purple-600/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400',
+    },
+    {
       id: 'xp-hunter',
       title: 'XP Hunter',
       desc: 'Earn 250+ total XP',
@@ -69,7 +85,7 @@ export default function Progress() {
     {
       id: 'all-star',
       title: 'Polyglot Pro',
-      desc: 'Finish all 20 lessons',
+      desc: `Finish all ${TOTAL_LESSONS} lessons`,
       unlocked: completedLessons.length >= TOTAL_LESSONS,
       accent: 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400',
     },
@@ -188,6 +204,72 @@ export default function Progress() {
         ))}
       </div>
 
+      {/* Daily Learning Streak Tracker */}
+      <section
+        id="daily-streak-card"
+        aria-label="Daily Learning Streak"
+        className="mt-6 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/90"
+      >
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-purple-600/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-300">
+              <Flame className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
+                {streak} {streak === 1 ? 'Day' : 'Days'} Learning Streak
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                {qualifiedToday
+                  ? 'You kept your streak alive today by completing a lesson or game!'
+                  : 'Complete 1 lesson or mini-game today to extend your consecutive streak.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${
+                qualifiedToday
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {qualifiedToday ? 'Active Today' : 'Today Pending'}
+            </span>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              Best: {longestStreak} {longestStreak === 1 ? 'day' : 'days'}
+            </span>
+          </div>
+        </div>
+
+        {/* Last 7 Days Visual Strip */}
+        <div className="mt-5 grid grid-cols-7 gap-2">
+          {last7Days.map((day) => (
+            <div
+              key={day.key}
+              className={`flex flex-col items-center rounded-2xl border px-1 py-2.5 text-center transition-all ${
+                day.active
+                  ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                  : day.isToday
+                    ? 'border-dashed border-blue-400 bg-blue-50/50 text-blue-700 dark:border-blue-500/60 dark:bg-blue-500/10 dark:text-blue-300'
+                    : 'border-slate-200/80 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-500'
+              }`}
+            >
+              <span className="text-[10px] font-bold uppercase tracking-wide">{day.label}</span>
+              <span className="mt-1.5 flex h-7 w-7 items-center justify-center rounded-full">
+                {day.active ? (
+                  <Flame className="h-4 w-4 fill-emerald-500 text-emerald-500" />
+                ) : (
+                  <span className="text-xs font-semibold">{day.dayNum}</span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Language Tracks Progress */}
         <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm lg:col-span-7 dark:border-slate-800 dark:bg-slate-900/90">
@@ -232,6 +314,18 @@ export default function Progress() {
               Game High Scores
             </h3>
             <ul className="mt-4 divide-y divide-slate-100 text-sm dark:divide-slate-800">
+              <li className="flex items-center justify-between py-2.5">
+                <span className="text-slate-600 dark:text-slate-300">Output Predictor</span>
+                <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
+                  {gameHighScores.outputPredictor || 0} pts ({gameBestPct?.outputPredictor || 0}%)
+                </span>
+              </li>
+              <li className="flex items-center justify-between py-2.5">
+                <span className="text-slate-600 dark:text-slate-300">Flexbox Frog</span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  {gameHighScores.flexboxPuzzle || 0} pts ({gameBestPct?.flexboxPuzzle || 0}%)
+                </span>
+              </li>
               <li className="flex items-center justify-between py-2.5">
                 <span className="text-slate-600 dark:text-slate-300">Code Quiz Blitz</span>
                 <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
@@ -287,6 +381,13 @@ export default function Progress() {
           </div>
         </div>
       </div>
+
+      {/* Completion Certificate Generator */}
+      <CertificateGenerator
+        completedLessons={completedLessons}
+        studentName={studentName}
+        onNameChange={setStudentName}
+      />
 
       {/* Recent Activity */}
       <div className="mt-8 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/90">

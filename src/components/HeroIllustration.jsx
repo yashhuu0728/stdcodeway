@@ -120,10 +120,10 @@ export default function HeroIllustration() {
         </span>
         <div className="pr-1">
           <p className="font-display text-xs font-extrabold text-slate-900 dark:text-white">
-            3 Mini-Games
+            5 Mini-Games
           </p>
           <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-            Quiz • Bugs • Match
+            Predict • Flex • Quiz
           </p>
         </div>
       </div>

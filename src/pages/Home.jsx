@@ -107,7 +107,7 @@ export default function Home() {
                 </div>
                 <div>
                   <span className="font-display text-xl font-extrabold text-slate-900 dark:text-white">
-                    3
+                    5
                   </span>
                   <span className="ml-1.5 text-slate-600 dark:text-slate-400">Coding Games</span>
                 </div>

@@ -162,3 +162,124 @@ export const MATCH_PAIRS = [
   { id: 'm5', term: 'boolean', match: 'Java true/false type' },
   { id: 'm6', term: 'display: flex', match: 'Aligns row/column items' },
 ];
+
+export const OUTPUT_CHALLENGES = [
+  {
+    id: 'op-1',
+    language: 'Python',
+    filename: 'predict.py',
+    code: `nums = [2, 4, 6]\ntotal = 0\nfor n in nums:\n    total += n\nprint(total)`,
+    options: ['6', '10', '12', '246'],
+    answer: 2,
+    explanation: 'The loop adds 2 + 4 + 6, so total ends at 12.',
+  },
+  {
+    id: 'op-2',
+    language: 'Java',
+    filename: 'Predict.java',
+    code: `int a = 7;\nint b = 3;\nSystem.out.println(a / b);\nSystem.out.println(a % b);`,
+    options: ['2.33 then 1', '2 then 1', '2 then 0', '3 then 1'],
+    answer: 1,
+    explanation: 'Integer division 7 / 3 drops the decimal (2), and 7 % 3 gives remainder 1.',
+  },
+  {
+    id: 'op-3',
+    language: 'C',
+    filename: 'predict.c',
+    code: `int x = 5;\nfor (int i = 1; i <= 3; i++) {\n  x += i;\n}\nprintf("%d", x);`,
+    options: ['8', '10', '11', '12'],
+    answer: 2,
+    explanation: 'x starts at 5, then adds 1, 2, and 3: 5 + 1 + 2 + 3 = 11.',
+  },
+  {
+    id: 'op-4',
+    language: 'Python',
+    filename: 'slice.py',
+    code: `word = "coding"\npart = word[1:4]\nprint(part.upper())`,
+    options: ['COD', 'ODI', 'ODIN', 'DING'],
+    answer: 1,
+    explanation: 'word[1:4] grabs indexes 1, 2, 3 ("odi"), and .upper() prints ODI.',
+  },
+  {
+    id: 'op-5',
+    language: 'Java',
+    filename: 'Greet.java',
+    code: `String s = "Hi";\nfor (int i = 0; i < 2; i++) {\n  s = s + "!";\n}\nSystem.out.println(s);`,
+    options: ['Hi!', 'Hi!!', 'Hi!!!', 'Hi'],
+    answer: 1,
+    explanation: 'The loop runs for i = 0 and i = 1, adding two exclamation marks: Hi!!',
+  },
+  {
+    id: 'op-6',
+    language: 'C',
+    filename: 'array.c',
+    code: `int arr[4] = {10, 20, 30, 40};\narr[1] = arr[0] + arr[2];\nprintf("%d", arr[1]);`,
+    options: ['30', '40', '50', '60'],
+    answer: 1,
+    explanation: 'arr[0] is 10 and arr[2] is 30, so arr[1] becomes 10 + 30 = 40.',
+  },
+];
+
+export const FLEX_JUSTIFY_OPTIONS = [
+  { value: 'flex-start', label: 'flex-start' },
+  { value: 'center', label: 'center' },
+  { value: 'flex-end', label: 'flex-end' },
+  { value: 'space-between', label: 'space-between' },
+];
+
+export const FLEX_ALIGN_OPTIONS = [
+  { value: 'flex-start', label: 'flex-start' },
+  { value: 'center', label: 'center' },
+  { value: 'flex-end', label: 'flex-end' },
+];
+
+export const FLEX_PUZZLES = [
+  {
+    id: 'fp-1',
+    title: 'Top-Right Lilypad',
+    hint: 'Push the frog to the right side while keeping it along the top edge.',
+    frogs: 1,
+    targetJustify: 'flex-end',
+    targetAlign: 'flex-start',
+  },
+  {
+    id: 'fp-2',
+    title: 'Dead Center',
+    hint: 'Center the frog both horizontally and vertically in the pond.',
+    frogs: 1,
+    targetJustify: 'center',
+    targetAlign: 'center',
+  },
+  {
+    id: 'fp-3',
+    title: 'Bottom-Left Corner',
+    hint: 'Move the frog to the start horizontally and the bottom vertically.',
+    frogs: 1,
+    targetJustify: 'flex-start',
+    targetAlign: 'flex-end',
+  },
+  {
+    id: 'fp-4',
+    title: 'Bottom-Center Spot',
+    hint: 'Align the frog to the middle across and down to the bottom edge.',
+    frogs: 1,
+    targetJustify: 'center',
+    targetAlign: 'flex-end',
+  },
+  {
+    id: 'fp-5',
+    title: 'Bottom-Right Dive',
+    hint: 'Send the frog to the far right and all the way to the bottom.',
+    frogs: 1,
+    targetJustify: 'flex-end',
+    targetAlign: 'flex-end',
+  },
+  {
+    id: 'fp-6',
+    title: 'Twin Frogs: Space Between',
+    hint: 'Spread both frogs to opposite edges, centered vertically!',
+    frogs: 2,
+    targetJustify: 'space-between',
+    targetAlign: 'center',
+  },
+];

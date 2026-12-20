@@ -1,15 +1,20 @@
 import { useMemo, useState } from 'react';
 import {
+  Award,
   Bug,
   CheckCircle2,
   Gamepad2,
+  LayoutGrid,
   Puzzle,
   RotateCcw,
   Sparkles,
+  Terminal,
   Trophy,
   XCircle,
   Zap,
 } from 'lucide-react';
+import OutputPredictorGame from '../components/games/OutputPredictorGame';
+import FlexboxFrogGame from '../components/games/FlexboxFrogGame';
 import { BUG_CHALLENGES, MATCH_PAIRS, QUIZ_QUESTIONS } from '../data/gamesData';
 import { useProgress } from '../context/ProgressContext';
 
@@ -419,6 +424,20 @@ function SyntaxMatchGame({ onFinish }) {
 
 const GAME_TABS = [
   {
+    id: 'outputPredictor',
+    name: 'Output Predictor',
+    description: 'Beat the 20s clock & guess exact printed output',
+    icon: Terminal,
+    activeBg: 'bg-blue-600 text-white border-blue-600 shadow-blue-600/20',
+  },
+  {
+    id: 'flexboxPuzzle',
+    name: 'Flexbox Frog',
+    description: 'Guide the cute frog onto lilypads with CSS',
+    icon: LayoutGrid,
+    activeBg: 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-600/20',
+  },
+  {
     id: 'quiz',
     name: 'Code Quiz Blitz',
     description: 'Rapid questions across all 5 languages',
@@ -442,8 +461,11 @@ const GAME_TABS = [
 ];
 
 export default function Games() {
-  const [activeGame, setActiveGame] = useState('quiz');
-  const { gameHighScores, recordGameResult } = useProgress();
+  const [activeGame, setActiveGame] = useState('outputPredictor');
+  const { gameHighScores, gameBestPct, isGameMaster, recordGameResult } = useProgress();
+
+  const opPct = gameBestPct?.outputPredictor || 0;
+  const fpPct = gameBestPct?.flexboxPuzzle || 0;
 
   return (
     <div className="animate-fade-up mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
@@ -456,8 +478,61 @@ export default function Games() {
         </p>
       </div>
 
+      {/* Game Master Badge Tracker */}
+      <div
+        id="game-master-banner"
+        className={`mt-6 flex flex-col justify-between gap-4 rounded-3xl border p-5 sm:flex-row sm:items-center ${
+          isGameMaster
+            ? 'border-emerald-500/40 bg-emerald-500/10 dark:bg-emerald-500/15'
+            : 'border-purple-500/25 bg-white shadow-sm dark:border-purple-500/30 dark:bg-slate-900/90'
+        }`}
+      >
+        <div className="flex items-center gap-3.5">
+          <div
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+              isGameMaster
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/25'
+                : 'bg-purple-600/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-300'
+            }`}
+          >
+            <Award className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+              {isGameMaster ? 'Badge Unlocked: Game Master!' : 'Unlock the Game Master Badge'}
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              {isGameMaster
+                ? 'Awesome work! You scored above 80% in both Output Predictor and Flexbox Frog (+100 bonus XP awarded).'
+                : 'Score above 80% in both Output Predictor and Flexbox Frog to earn +100 bonus XP.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+          <span
+            className={`rounded-full px-3 py-1 ${
+              opPct > 80
+                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            Output: {opPct}% {opPct > 80 ? '✓' : '/ >80%'}
+          </span>
+          <span
+            className={`rounded-full px-3 py-1 ${
+              fpPct > 80
+                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            Flexbox: {fpPct}% {fpPct > 80 ? '✓' : '/ >80%'}
+          </span>
+        </div>
+      </div>
+
       {/* Game Selector Cards */}
-      <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {GAME_TABS.map(({ id, name, description, icon: Icon, activeBg }) => {
           const active = activeGame === id;
           return (
@@ -499,6 +574,8 @@ export default function Games() {
 
       {/* Active Game Arena */}
       <div className="mt-8 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900/90">
+        {activeGame === 'outputPredictor' && <OutputPredictorGame onFinish={recordGameResult} />}
+        {activeGame === 'flexboxPuzzle' && <FlexboxFrogGame onFinish={recordGameResult} />}
         {activeGame === 'quiz' && <QuizGame onFinish={recordGameResult} />}
         {activeGame === 'bugBuster' && <BugBusterGame onFinish={recordGameResult} />}
         {activeGame === 'syntaxMatch' && <SyntaxMatchGame onFinish={recordGameResult} />}

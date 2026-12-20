@@ -4,16 +4,95 @@ const ProgressContext = createContext(null);
 
 const STORAGE_KEY = 'stdcodeway-progress-v1';
 
+function getLocalDateKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDays(dateKey, delta) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + delta);
+  return getLocalDateKey(dt);
+}
+
+function computeStreakStats(activeDates = []) {
+  const unique = Array.from(new Set(activeDates)).sort();
+  if (unique.length === 0) {
+    return { streak: 0, longestStreak: 0, qualifiedToday: false, last7Days: buildLast7Days(new Set()) };
+  }
+
+  const dateSet = new Set(unique);
+  const today = getLocalDateKey();
+  const yesterday = addDays(today, -1);
+  const qualifiedToday = dateSet.has(today);
+
+  // Current streak stays alive if the student qualified today OR yesterday
+  let streak = 0;
+  let cursor = qualifiedToday ? today : dateSet.has(yesterday) ? yesterday : null;
+  while (cursor && dateSet.has(cursor)) {
+    streak += 1;
+    cursor = addDays(cursor, -1);
+  }
+
+  // Longest historical consecutive streak
+  let longestStreak = 1;
+  let run = 1;
+  for (let i = 1; i < unique.length; i++) {
+    if (unique[i] === addDays(unique[i - 1], 1)) {
+      run += 1;
+      if (run > longestStreak) longestStreak = run;
+    } else {
+      run = 1;
+    }
+  }
+
+  return {
+    streak,
+    longestStreak: Math.max(longestStreak, streak),
+    qualifiedToday,
+    last7Days: buildLast7Days(dateSet),
+  };
+}
+
+function buildLast7Days(dateSet) {
+  const today = getLocalDateKey();
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const days = [];
+  for (let offset = -6; offset <= 0; offset++) {
+    const key = addDays(today, offset);
+    const [y, m, d] = key.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    days.push({
+      key,
+      label: dayNames[dt.getDay()],
+      dayNum: d,
+      active: dateSet.has(key),
+      isToday: offset === 0,
+    });
+  }
+  return days;
+}
+
 const DEFAULT_STATE = {
   completedLessons: [],
   xp: 0,
-  streak: 1,
-  lastActiveDate: new Date().toISOString().slice(0, 10),
+  activeDates: [],
+  lastActiveDate: getLocalDateKey(),
+  studentName: '',
   playgroundRuns: 0,
   gameHighScores: {
     quiz: 0,
     bugBuster: 0,
     syntaxMatch: 0,
+    outputPredictor: 0,
+    flexboxPuzzle: 0,
+  },
+  gameBestPct: {
+    outputPredictor: 0,
+    flexboxPuzzle: 0,
   },
   gamesPlayed: 0,
   activityLog: [
@@ -36,31 +115,35 @@ function computeLevel(xp) {
   return { level, currentLevelXp, nextLevelXp: xpPerLevel, progressPct };
 }
 
-function getDateDiffDays(isoA, isoB) {
-  const a = new Date(isoA + 'T00:00:00Z');
-  const b = new Date(isoB + 'T00:00:00Z');
-  return Math.round((b - a) / (1000 * 60 * 60 * 24));
-}
-
 export function ProgressProvider({ children }) {
   const [state, setState] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return DEFAULT_STATE;
       const parsed = JSON.parse(raw);
-      const today = new Date().toISOString().slice(0, 10);
-      const diff = getDateDiffDays(parsed.lastActiveDate || today, today);
-      let streak = parsed.streak || 1;
-      if (diff === 1) streak += 1;
-      else if (diff > 1) streak = 1;
+      const today = getLocalDateKey();
+
+      // Backfill activeDates cleanly if upgrading from older stored progress
+      let activeDates = Array.isArray(parsed.activeDates) ? parsed.activeDates : [];
+      if (
+        activeDates.length === 0 &&
+        ((parsed.completedLessons?.length || 0) > 0 || (parsed.gamesPlayed || 0) > 0)
+      ) {
+        activeDates = [parsed.lastActiveDate || today];
+      }
+
       return {
         ...DEFAULT_STATE,
         ...parsed,
-        streak,
+        activeDates,
         lastActiveDate: today,
         gameHighScores: {
           ...DEFAULT_STATE.gameHighScores,
           ...(parsed.gameHighScores || {}),
+        },
+        gameBestPct: {
+          ...DEFAULT_STATE.gameBestPct,
+          ...(parsed.gameBestPct || {}),
         },
       };
     } catch {
@@ -85,6 +168,12 @@ export function ProgressProvider({ children }) {
     ...(prev.activityLog || []),
   ].slice(0, 16);
 
+  const appendToday = (prevDates = []) => {
+    const today = getLocalDateKey();
+    if (prevDates.includes(today)) return prevDates;
+    return [...prevDates, today].slice(-90);
+  };
+
   const toggleLessonComplete = (lessonId, lessonTitle, languageName) => {
     setState((prev) => {
       const exists = prev.completedLessons.includes(lessonId);
@@ -97,6 +186,8 @@ export function ProgressProvider({ children }) {
         ...prev,
         completedLessons,
         xp,
+        activeDates: exists ? prev.activeDates : appendToday(prev.activeDates),
+        lastActiveDate: getLocalDateKey(),
         activityLog: exists
           ? prev.activityLog
           : addActivity(prev, {
@@ -130,44 +221,93 @@ export function ProgressProvider({ children }) {
     });
   };
 
-  const recordGameResult = (gameKey, gameLabel, score, xpEarned) => {
+  const recordGameResult = (gameKey, gameLabel, score, xpEarned, pct) => {
     setState((prev) => {
       const prevBest = prev.gameHighScores[gameKey] || 0;
       const newBest = Math.max(prevBest, score);
+      const prevBestPct = prev.gameBestPct || DEFAULT_STATE.gameBestPct;
+      const nextBestPct =
+        typeof pct === 'number' && gameKey in prevBestPct
+          ? {
+              ...prevBestPct,
+              [gameKey]: Math.max(prevBestPct[gameKey] || 0, pct),
+            }
+          : prevBestPct;
+
+      const wasGameMaster =
+        (prevBestPct.outputPredictor || 0) > 80 && (prevBestPct.flexboxPuzzle || 0) > 80;
+      const isNowGameMaster =
+        (nextBestPct.outputPredictor || 0) > 80 && (nextBestPct.flexboxPuzzle || 0) > 80;
+
+      const pctNote = typeof pct === 'number' ? ` (${pct}%)` : '';
+      let nextLog = addActivity(prev, {
+        type: 'game',
+        title: `Played ${gameLabel}`,
+        detail:
+          score > prevBest
+            ? `New high score: ${score} pts${pctNote}!`
+            : `Scored ${score} pts${pctNote}`,
+        xp: xpEarned,
+      });
+
+      if (!wasGameMaster && isNowGameMaster) {
+        nextLog = [
+          {
+            id: `${Date.now()}-gm`,
+            timestamp: new Date().toISOString(),
+            type: 'milestone',
+            title: 'Badge Unlocked: Game Master!',
+            detail: 'Scored above 80% in both Output Predictor and Flexbox Frog Puzzle.',
+            xp: 100,
+          },
+          ...nextLog,
+        ].slice(0, 16);
+      }
+
       return {
         ...prev,
-        xp: prev.xp + xpEarned,
+        xp: prev.xp + xpEarned + (!wasGameMaster && isNowGameMaster ? 100 : 0),
         gamesPlayed: prev.gamesPlayed + 1,
+        activeDates: appendToday(prev.activeDates),
+        lastActiveDate: getLocalDateKey(),
         gameHighScores: {
           ...prev.gameHighScores,
           [gameKey]: newBest,
         },
-        activityLog: addActivity(prev, {
-          type: 'game',
-          title: `Played ${gameLabel}`,
-          detail: score > prevBest ? `New high score: ${score} pts!` : `Scored ${score} pts`,
-          xp: xpEarned,
-        }),
+        gameBestPct: nextBestPct,
+        activityLog: nextLog,
       };
     });
+  };
+
+  const setStudentName = (name) => {
+    setState((prev) => ({ ...prev, studentName: name }));
   };
 
   const resetProgress = () => {
     setState({
       ...DEFAULT_STATE,
-      lastActiveDate: new Date().toISOString().slice(0, 10),
+      lastActiveDate: getLocalDateKey(),
     });
   };
 
   const value = useMemo(() => {
     const levelInfo = computeLevel(state.xp);
+    const streakInfo = computeStreakStats(state.activeDates);
+    const bestPct = state.gameBestPct || DEFAULT_STATE.gameBestPct;
+    const isGameMaster =
+      (bestPct.outputPredictor || 0) > 80 && (bestPct.flexboxPuzzle || 0) > 80;
     return {
       ...state,
+      ...streakInfo,
+      gameBestPct: bestPct,
+      isGameMaster,
       ...levelInfo,
       isLessonComplete: (id) => state.completedLessons.includes(id),
       toggleLessonComplete,
       recordPlaygroundRun,
       recordGameResult,
+      setStudentName,
       resetProgress,
     };
   }, [state]);
