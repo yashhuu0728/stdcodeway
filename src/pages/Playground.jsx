@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   Check,
   Copy,
@@ -8,11 +8,25 @@ import {
   RotateCcw,
   Terminal,
 } from 'lucide-react';
-import { PLAYGROUND_TEMPLATES } from '../data/playgroundTemplates';
+import CodeBreakdown from '../components/CodeBreakdown';
+import {
+  PLAYGROUND_TEMPLATES,
+  TEMPLATE_TIERS,
+  TIER_LABELS,
+} from '../data/playgroundTemplates';
 import { simulateCode } from '../utils/codeRunner';
 import { useProgress } from '../context/ProgressContext';
 
 const LANG_ORDER = ['html', 'css', 'javascript', 'python', 'java', 'c', 'cpp'];
+
+const TIER_STYLES = {
+  basics:
+    'border-emerald-600 bg-emerald-600 text-white shadow-sm shadow-emerald-600/20 dark:border-emerald-500 dark:bg-emerald-500',
+  intermediate:
+    'border-purple-600 bg-purple-600 text-white shadow-sm shadow-purple-600/20 dark:border-purple-500 dark:bg-purple-500',
+  project:
+    'border-blue-600 bg-blue-600 text-white shadow-sm shadow-blue-600/20 dark:border-blue-500 dark:bg-blue-500',
+};
 
 function buildJsSandboxDoc(userCode, runId) {
   const safeCode = userCode.replace(/<\/script>/gi, '<\\/script>');
@@ -51,14 +65,36 @@ function buildJsSandboxDoc(userCode, runId) {
 }
 
 export default function Playground() {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initial = LANG_ORDER.includes(searchParams.get('lang'))
-    ? searchParams.get('lang')
-    : 'html';
+  const incomingState = location.state;
+  const incomingLang =
+    incomingState?.lang && LANG_ORDER.includes(incomingState.lang)
+      ? incomingState.lang
+      : null;
 
-  const [activeLang, setActiveLang] = useState(initial);
-  const [codeByLang, setCodeByLang] = useState(() =>
-    Object.fromEntries(LANG_ORDER.map((k) => [k, PLAYGROUND_TEMPLATES[k].starter]))
+  const initialLang =
+    incomingLang ||
+    (LANG_ORDER.includes(searchParams.get('lang')) ? searchParams.get('lang') : 'html');
+
+  const [activeLang, setActiveLang] = useState(initialLang);
+  const [tierByLang, setTierByLang] = useState(() =>
+    Object.fromEntries(LANG_ORDER.map((k) => [k, 'basics']))
+  );
+  const [codeByKey, setCodeByKey] = useState(() => {
+    const map = {};
+    for (const lang of LANG_ORDER) {
+      for (const tier of TEMPLATE_TIERS) {
+        map[`${lang}:${tier}`] = PLAYGROUND_TEMPLATES[lang].tiers[tier].code;
+      }
+    }
+    if (incomingLang && typeof incomingState?.code === 'string') {
+      map[`${incomingLang}:basics`] = incomingState.code;
+    }
+    return map;
+  });
+  const [loadedLessonTitle, setLoadedLessonTitle] = useState(
+    incomingLang && incomingState?.lessonTitle ? incomingState.lessonTitle : ''
   );
   const [consoleResult, setConsoleResult] = useState(null);
   const [jsLogs, setJsLogs] = useState([]);
@@ -69,7 +105,10 @@ export default function Playground() {
 
   const { recordPlaygroundRun } = useProgress();
   const template = PLAYGROUND_TEMPLATES[activeLang];
-  const code = codeByLang[activeLang];
+  const activeTier = tierByLang[activeLang] || 'basics';
+  const activeTierData = template.tiers[activeTier];
+  const codeKey = `${activeLang}:${activeTier}`;
+  const code = codeByKey[codeKey] ?? activeTierData.code;
 
   useEffect(() => {
     const onMessage = (event) => {
@@ -93,6 +132,14 @@ export default function Playground() {
   const handleLangChange = (langKey) => {
     setActiveLang(langKey);
     setSearchParams({ lang: langKey });
+    setLoadedLessonTitle('');
+    setConsoleResult(null);
+    setJsLogs([]);
+  };
+
+  const handleTierChange = (tierKey) => {
+    setTierByLang((prev) => ({ ...prev, [activeLang]: tierKey }));
+    setLoadedLessonTitle('');
     setConsoleResult(null);
     setJsLogs([]);
   };
@@ -118,10 +165,11 @@ export default function Playground() {
   };
 
   const handleReset = () => {
-    setCodeByLang((prev) => ({
+    setCodeByKey((prev) => ({
       ...prev,
-      [activeLang]: template.starter,
+      [codeKey]: activeTierData.code,
     }));
+    setLoadedLessonTitle('');
     setConsoleResult(null);
     setJsLogs([]);
   };
@@ -139,10 +187,12 @@ export default function Playground() {
   const previewDoc = useMemo(() => {
     if (template.mode !== 'web') return '';
     if (activeLang === 'html') {
-      return `<!doctype html><html><head><style>${template.companionCss}</style></head><body>${code}</body></html>`;
+      const css = activeTierData.companionCss || template.companionCss || '';
+      return `<!doctype html><html><head><style>${css}</style></head><body>${code}</body></html>`;
     }
-    return `<!doctype html><html><head><style>${code}</style></head><body>${template.companionHtml}</body></html>`;
-  }, [activeLang, code, template]);
+    const html = activeTierData.companionHtml || template.companionHtml || '';
+    return `<!doctype html><html><head><style>${code}</style></head><body>${html}</body></html>`;
+  }, [activeLang, activeTierData, code, template]);
 
   const modeLabel =
     template.mode === 'web'
@@ -158,6 +208,8 @@ export default function Playground() {
         ? 'Live JavaScript Console'
         : 'Simulated Console Output';
 
+  const breakdownItems = activeTierData.breakdown || [];
+
   return (
     <div className="animate-fade-up mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -166,11 +218,11 @@ export default function Playground() {
             Code Playground
           </h1>
           <p className="mt-2 text-base text-slate-600 dark:text-slate-400">
-            Write, tweak, and experiment in 7 languages right in your browser. HTML, CSS &amp; JavaScript run live!
+            Explore Basics, Intermediate, and Mini-Project templates in 7 languages with an
+            interactive Code Breakdown right beside the editor.
           </p>
         </div>
 
-        {/* Mode Badge */}
         <span className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
           <Info className="h-3.5 w-3.5 text-blue-500" />
           {modeLabel}
@@ -240,13 +292,50 @@ export default function Playground() {
         </div>
       </div>
 
-      {/* Hint bar */}
-      <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{template.hint}</p>
+      {/* Tiered Template Selector */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/80 px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Template tier">
+          <span className="mr-1 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Template:
+          </span>
+          {TEMPLATE_TIERS.map((tierKey) => {
+            const active = tierKey === activeTier && !loadedLessonTitle;
+            return (
+              <button
+                key={tierKey}
+                id={`pg-tier-${tierKey}`}
+                type="button"
+                onClick={() => handleTierChange(tierKey)}
+                className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                  active
+                    ? TIER_STYLES[tierKey]
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {TIER_LABELS[tierKey]}
+              </button>
+            );
+          })}
+        </div>
 
-      {/* Split Editor & Output */}
-      <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {loadedLessonTitle ? (
+            <span
+              id="playground-loaded-lesson"
+              className="rounded-full bg-purple-500/12 px-2.5 py-0.5 text-[11px] font-bold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300"
+            >
+              Loaded from lesson: {loadedLessonTitle}
+            </span>
+          ) : (
+            template.hint
+          )}
+        </p>
+      </div>
+
+      {/* Top Row: Editor BESIDE Interactive Code Breakdown */}
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Editor Pane */}
-        <div className="overflow-hidden rounded-3xl border border-slate-800 bg-[#0F172A] shadow-lg">
+        <div className="overflow-hidden rounded-3xl border border-slate-800 bg-[#0F172A] shadow-lg lg:col-span-7">
           <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-3">
             <div className="flex items-center gap-2">
               <div className="flex gap-1.5">
@@ -255,6 +344,9 @@ export default function Playground() {
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
               </div>
               <span className="ml-2 font-mono text-xs text-slate-400">{template.filename}</span>
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-300">
+                {TIER_LABELS[activeTier]}
+              </span>
             </div>
             <span className="text-[11px] font-medium text-slate-500">Editable</span>
           </div>
@@ -262,90 +354,106 @@ export default function Playground() {
             aria-label={`${template.label} code editor`}
             value={code}
             onChange={(e) =>
-              setCodeByLang((prev) => ({
+              setCodeByKey((prev) => ({
                 ...prev,
-                [activeLang]: e.target.value,
+                [codeKey]: e.target.value,
               }))
             }
             spellCheck={false}
-            className="code-input custom-scroll h-[380px] w-full resize-none bg-transparent p-5 text-sm leading-relaxed text-slate-100 focus:outline-none"
+            className="code-input custom-scroll h-[372px] w-full resize-none bg-transparent p-5 text-sm leading-relaxed text-slate-100 focus:outline-none"
           />
         </div>
 
-        {/* Output / Preview Pane */}
-        <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/90">
-            <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
-              <Terminal className="h-4 w-4 text-emerald-500" />
-              {outputHeading}
-            </span>
-            {consoleResult && template.mode !== 'web' && (
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                Ran in {consoleResult.elapsedMs}ms
-              </span>
-            )}
-          </div>
+        {/* Interactive Code Breakdown Panel */}
+        <div className="lg:col-span-5">
+          <CodeBreakdown
+            key={`${activeLang}-${activeTier}-${loadedLessonTitle ? 'custom' : 'tpl'}`}
+            items={breakdownItems}
+            templateTitle={loadedLessonTitle || activeTierData.title}
+            templateSummary={
+              loadedLessonTitle
+                ? 'Explore key starter tokens below or pick a template tier.'
+                : activeTierData.summary
+            }
+            isCustomLesson={Boolean(loadedLessonTitle)}
+          />
+        </div>
+      </div>
 
-          {template.mode === 'web' ? (
-            <iframe
-              title={`${template.label} live preview`}
-              srcDoc={previewDoc}
-              sandbox="allow-scripts"
-              className="h-[380px] w-full border-0 bg-white"
-            />
-          ) : template.mode === 'js-live' ? (
-            <div className="custom-scroll h-[380px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed">
-              {jsSandbox.runId === 0 ? (
-                <p className="text-slate-500">
-                  Press <strong className="text-emerald-400">Run Code</strong> to execute your
-                  JavaScript live in a sandboxed browser console.
-                </p>
-              ) : jsLogs.length === 0 && consoleResult ? (
-                <p className="text-slate-400">
-                  (Finished with no console output — add a <span className="text-emerald-300">console.log(...)</span> call!)
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {jsLogs.map((entry, idx) => (
-                    <div
-                      key={idx}
-                      className={`whitespace-pre-wrap ${
-                        entry.kind === 'error'
-                          ? 'text-rose-400'
-                          : entry.kind === 'warn'
-                            ? 'text-amber-300'
-                            : 'text-emerald-300'
-                      }`}
-                    >
-                      <span className="mr-2 select-none opacity-50">&gt;</span>
-                      {entry.text}
-                    </div>
-                  ))}
-                </div>
-              )}
-              {jsSandbox.runId > 0 && (
-                <iframe
-                  key={jsSandbox.runId}
-                  title="JavaScript execution sandbox"
-                  srcDoc={jsSandbox.srcDoc}
-                  sandbox="allow-scripts"
-                  className="hidden"
-                />
-              )}
-            </div>
-          ) : (
-            <div className="custom-scroll h-[380px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed text-emerald-300">
-              {consoleResult ? (
-                <pre className="whitespace-pre-wrap">{consoleResult.output}</pre>
-              ) : (
-                <p className="text-slate-500">
-                  Press <strong className="text-emerald-400">Run Code</strong> to see simulated
-                  output here and earn playground XP.
-                </p>
-              )}
-            </div>
+      {/* Bottom Row: Full-Width Live Preview / Console Output */}
+      <div className="mt-5 overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/90">
+          <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <Terminal className="h-4 w-4 text-emerald-500" />
+            {outputHeading}
+          </span>
+          {consoleResult && template.mode !== 'web' && (
+            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              Ran in {consoleResult.elapsedMs}ms
+            </span>
           )}
         </div>
+
+        {template.mode === 'web' ? (
+          <iframe
+            title={`${template.label} live preview`}
+            srcDoc={previewDoc}
+            sandbox="allow-scripts"
+            className="h-[300px] w-full border-0 bg-white"
+          />
+        ) : template.mode === 'js-live' ? (
+          <div className="custom-scroll h-[240px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed">
+            {jsSandbox.runId === 0 ? (
+              <p className="text-slate-500">
+                Press <strong className="text-emerald-400">Run Code</strong> to execute your
+                JavaScript live in a sandboxed browser console.
+              </p>
+            ) : jsLogs.length === 0 && consoleResult ? (
+              <p className="text-slate-400">
+                (Finished with no console output — add a{' '}
+                <span className="text-emerald-300">console.log(...)</span> call!)
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {jsLogs.map((entry, idx) => (
+                  <div
+                    key={idx}
+                    className={`whitespace-pre-wrap ${
+                      entry.kind === 'error'
+                        ? 'text-rose-400'
+                        : entry.kind === 'warn'
+                          ? 'text-amber-300'
+                          : 'text-emerald-300'
+                    }`}
+                  >
+                    <span className="mr-2 select-none opacity-50">&gt;</span>
+                    {entry.text}
+                  </div>
+                ))}
+              </div>
+            )}
+            {jsSandbox.runId > 0 && (
+              <iframe
+                key={jsSandbox.runId}
+                title="JavaScript execution sandbox"
+                srcDoc={jsSandbox.srcDoc}
+                sandbox="allow-scripts"
+                className="hidden"
+              />
+            )}
+          </div>
+        ) : (
+          <div className="custom-scroll h-[240px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed text-emerald-300">
+            {consoleResult ? (
+              <pre className="whitespace-pre-wrap">{consoleResult.output}</pre>
+            ) : (
+              <p className="text-slate-500">
+                Press <strong className="text-emerald-400">Run Code</strong> to see simulated
+                output here and earn playground XP.
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

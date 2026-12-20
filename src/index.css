@@ -108,9 +108,78 @@
   animation: fadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes xpPopFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.75);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -12px) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -58px) scale(0.95);
+  }
+}
+
+.animate-xp-pop {
+  animation: xpPopFloat 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes comboGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35), 0 0 18px rgba(124, 58, 237, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0), 0 0 28px rgba(37, 99, 235, 0.45);
+  }
+}
+
+.animate-combo-glow {
+  animation: comboGlow 1.6s ease-in-out infinite;
+}
+
+@keyframes shakeSoft {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-4px); }
+  90% { transform: translateX(3px); }
+}
+
+.animate-shake-soft {
+  animation: shakeSoft 0.38s ease-in-out;
+}
+
+@keyframes frogHop {
+  0% { transform: scale(1, 1) translateY(0); }
+  30% { transform: scale(1.16, 0.86) translateY(3px); }
+  60% { transform: scale(0.92, 1.14) translateY(-16px); }
+  100% { transform: scale(1.06, 1.06) translateY(0); }
+}
+
+.animate-frog-hop {
+  animation: frogHop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes ripplePulse {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  100% { transform: scale(1.28); opacity: 0; }
+}
+
+.animate-ripple {
+  animation: ripplePulse 2s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-float-slow,
-  .animate-fade-up {
+  .animate-fade-up,
+  .animate-xp-pop,
+  .animate-combo-glow,
+  .animate-shake-soft,
+  .animate-frog-hop,
+  .animate-ripple {
     animation: none;
   }
 }

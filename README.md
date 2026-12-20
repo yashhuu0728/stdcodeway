@@ -6,9 +6,10 @@
 
 ## Features
 
-- **5 Core Languages & 35 Interactive Lessons**
-  - Structured tracks for **Java**, **Python**, **C**, **HTML**, and **CSS** (4 Beginner + 3 Intermediate lessons each).
-  - Simple English explanations, **syntax-highlighted code blocks** with a one-click **Copy** button, helpful quick tips, and a **2-question interactive quiz** at the end of every lesson.
+- **7 Core Languages & 70 Structured Lessons**
+  - Comprehensive **Beginner**, **Intermediate**, and **Advanced** modules for **Java**, **Python**, **C**, **HTML**, **CSS**, **C++**, and **JavaScript** (10 lessons per track).
+  - Covers basics through OOP, pointers, structs, STL, collections, DOM, Promises/`async`/`await`, Flexbox/Grid, semantic HTML5, and ARIA.
+  - Each lesson features a clear explanation, **defined key terms**, a **commented syntax-highlighted code example** with a **Copy** button, a **Try in Playground** button that preloads the code, and a **2-question interactive quiz**.
 - **Interactive Code Playground**
   - Live sandboxed browser preview for **HTML** and **CSS** that updates as you type.
   - Safe client-side simulator for beginner **Python**, **Java**, and **C** snippets supporting prints, variables, arithmetic, and simple `for` loops.

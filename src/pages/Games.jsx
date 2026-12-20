@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Bug,
   CheckCircle2,
+  Cpu,
+  Flame,
   Gamepad2,
   LayoutGrid,
   Puzzle,
@@ -10,19 +12,38 @@ import {
   Sparkles,
   Terminal,
   Trophy,
+  Volume2,
+  VolumeX,
   XCircle,
   Zap,
 } from 'lucide-react';
-import OutputPredictorGame from '../components/games/OutputPredictorGame';
+import BugHunterArcadeGame from '../components/games/BugHunterArcadeGame';
+import ConfettiCanvas from '../components/games/ConfettiCanvas';
 import FlexboxFrogGame from '../components/games/FlexboxFrogGame';
+import LogicVisualizerGame from '../components/games/LogicVisualizerGame';
+import OutputPredictorGame from '../components/games/OutputPredictorGame';
+import XpPopLayer from '../components/games/XpPopLayer';
 import { BUG_CHALLENGES, MATCH_PAIRS, QUIZ_QUESTIONS } from '../data/gamesData';
 import { useProgress } from '../context/ProgressContext';
+import { playArcadeSound } from '../utils/arcadeSound';
 
-function QuizGame({ onFinish }) {
+const SOUND_STORAGE_KEY = 'stdcodeway-sound';
+
+function readInitialSound() {
+  try {
+    const saved = localStorage.getItem(SOUND_STORAGE_KEY);
+    return saved === null ? true : saved === 'true';
+  } catch {
+    return true;
+  }
+}
+
+function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) {
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState(null);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [shakeCount, setShakeCount] = useState(0);
   const [done, setDone] = useState(false);
 
   const questions = useMemo(() => QUIZ_QUESTIONS.slice(0, 6), []);
@@ -34,10 +55,21 @@ function QuizGame({ onFinish }) {
     const correct = optIdx === current.answer;
     if (correct) {
       const nextStreak = streak + 1;
+      const gain = 20 + (nextStreak - 1) * 5;
       setStreak(nextStreak);
-      setScore((s) => s + 20 + (nextStreak - 1) * 5);
+      setScore((s) => s + gain);
+      onComboChange?.(nextStreak);
+      playArcadeSound('correct', soundEnabled, nextStreak);
+      onFeedback?.({
+        text: nextStreak >= 2 ? `COMBO x${nextStreak}! +${gain} pts` : `Nice! +${gain} pts`,
+        tone: nextStreak >= 2 ? 'combo' : 'xp',
+        x: 50,
+      });
     } else {
       setStreak(0);
+      setShakeCount((s) => s + 1);
+      onComboChange?.(0);
+      playArcadeSound('wrong', soundEnabled);
     }
   };
 
@@ -46,10 +78,15 @@ function QuizGame({ onFinish }) {
       setDone(true);
       const xpEarned = Math.max(20, Math.round(score * 0.6));
       onFinish('quiz', 'Code Quiz Blitz', score, xpEarned);
+      if (score >= 80) {
+        playArcadeSound('win', soundEnabled);
+        onWin?.();
+      }
       return;
     }
     setIndex((i) => i + 1);
     setSelected(null);
+    playArcadeSound('step', soundEnabled);
   };
 
   const handleRestart = () => {
@@ -58,12 +95,13 @@ function QuizGame({ onFinish }) {
     setScore(0);
     setStreak(0);
     setDone(false);
+    onComboChange?.(0);
   };
 
   if (done) {
     return (
       <div className="py-10 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-blue-600/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-blue-600 to-purple-600 text-white shadow-lg">
           <Trophy className="h-8 w-8" />
         </div>
         <h3 className="mt-5 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
@@ -89,7 +127,10 @@ function QuizGame({ onFinish }) {
   }
 
   return (
-    <div>
+    <div
+      key={shakeCount}
+      className={shakeCount > 0 && selected !== null && selected !== current.answer ? 'animate-shake-soft' : ''}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
         <span className="rounded-full bg-blue-500/10 px-3 py-1 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
           Question {index + 1} / {questions.length} • {current.language}
@@ -97,7 +138,7 @@ function QuizGame({ onFinish }) {
         <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300">
           <span>Score: {score}</span>
           {streak > 1 && (
-            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+            <span className="animate-combo-glow inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-blue-600 to-emerald-500 px-2.5 py-0.5 text-white">
               <Zap className="h-3.5 w-3.5 fill-current" />
               {streak}x streak
             </span>
@@ -112,7 +153,7 @@ function QuizGame({ onFinish }) {
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {current.options.map((opt, idx) => {
           let style =
-            'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-400 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:border-blue-400/60';
+            'border-slate-200 bg-slate-50 text-slate-800 hover:-translate-y-0.5 hover:border-blue-400 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:border-blue-400/60';
           if (selected !== null) {
             if (idx === current.answer) {
               style =
@@ -143,7 +184,7 @@ function QuizGame({ onFinish }) {
       </div>
 
       {selected !== null && (
-        <div className="mt-5 flex flex-col justify-between gap-4 rounded-2xl bg-slate-100 p-4 sm:flex-row sm:items-center dark:bg-slate-800/80">
+        <div className="animate-fade-up mt-5 flex flex-col justify-between gap-4 rounded-2xl bg-slate-100 p-4 sm:flex-row sm:items-center dark:bg-slate-800/80">
           <p className="text-sm text-slate-700 dark:text-slate-300">{current.explanation}</p>
           <button
             type="button"
@@ -158,10 +199,12 @@ function QuizGame({ onFinish }) {
   );
 }
 
-function BugBusterGame({ onFinish }) {
+function BugBusterGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) {
   const [index, setIndex] = useState(0);
   const [pickedLine, setPickedLine] = useState(null);
   const [score, setScore] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [shakeCount, setShakeCount] = useState(0);
   const [done, setDone] = useState(false);
 
   const challenge = BUG_CHALLENGES[index];
@@ -170,7 +213,21 @@ function BugBusterGame({ onFinish }) {
     if (pickedLine !== null) return;
     setPickedLine(lineIdx);
     if (lineIdx === challenge.bugLine) {
+      const nextStreak = streak + 1;
+      setStreak(nextStreak);
       setScore((s) => s + 25);
+      onComboChange?.(nextStreak);
+      playArcadeSound('zap', soundEnabled, nextStreak);
+      onFeedback?.({
+        text: nextStreak >= 2 ? `COMBO x${nextStreak}! Bug Found!` : 'Bug Found! +25 pts',
+        tone: nextStreak >= 2 ? 'combo' : 'xp',
+        x: 50,
+      });
+    } else {
+      setStreak(0);
+      setShakeCount((s) => s + 1);
+      onComboChange?.(0);
+      playArcadeSound('wrong', soundEnabled);
     }
   };
 
@@ -179,23 +236,30 @@ function BugBusterGame({ onFinish }) {
       setDone(true);
       const xpEarned = Math.max(20, Math.round(score * 0.6));
       onFinish('bugBuster', 'Bug Buster', score, xpEarned);
+      if (score >= BUG_CHALLENGES.length * 15) {
+        playArcadeSound('win', soundEnabled);
+        onWin?.();
+      }
       return;
     }
     setIndex((i) => i + 1);
     setPickedLine(null);
+    playArcadeSound('step', soundEnabled);
   };
 
   const handleRestart = () => {
     setIndex(0);
     setPickedLine(null);
     setScore(0);
+    setStreak(0);
     setDone(false);
+    onComboChange?.(0);
   };
 
   if (done) {
     return (
       <div className="py-10 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-purple-600/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-purple-600 to-rose-500 text-white shadow-lg">
           <Bug className="h-8 w-8" />
         </div>
         <h3 className="mt-5 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
@@ -220,12 +284,23 @@ function BugBusterGame({ onFinish }) {
   }
 
   return (
-    <div>
+    <div
+      key={shakeCount}
+      className={shakeCount > 0 && pickedLine !== null && pickedLine !== challenge.bugLine ? 'animate-shake-soft' : ''}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
         <span className="rounded-full bg-purple-500/10 px-3 py-1 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
           Bug {index + 1} / {BUG_CHALLENGES.length} • {challenge.language}
         </span>
-        <span className="text-slate-600 dark:text-slate-300">Score: {score} pts</span>
+        <div className="flex items-center gap-2.5">
+          {streak >= 2 && (
+            <span className="animate-combo-glow inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-purple-600 to-emerald-500 px-2.5 py-0.5 text-white">
+              <Flame className="h-3 w-3" />
+              {streak}x
+            </span>
+          )}
+          <span className="text-slate-600 dark:text-slate-300">Score: {score} pts</span>
+        </div>
       </div>
 
       <h3 className="mt-5 font-display text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">
@@ -262,7 +337,7 @@ function BugBusterGame({ onFinish }) {
       </div>
 
       {pickedLine !== null && (
-        <div className="mt-5 flex flex-col justify-between gap-4 rounded-2xl bg-slate-100 p-4 sm:flex-row sm:items-center dark:bg-slate-800/80">
+        <div className="animate-fade-up mt-5 flex flex-col justify-between gap-4 rounded-2xl bg-slate-100 p-4 sm:flex-row sm:items-center dark:bg-slate-800/80">
           <p className="text-sm text-slate-700 dark:text-slate-300">
             <strong
               className={
@@ -301,7 +376,7 @@ function buildShuffledCards() {
   return cards;
 }
 
-function SyntaxMatchGame({ onFinish }) {
+function SyntaxMatchGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) {
   const [cards, setCards] = useState(buildShuffledCards);
   const [selected, setSelected] = useState([]);
   const [matchedIds, setMatchedIds] = useState([]);
@@ -316,6 +391,7 @@ function SyntaxMatchGame({ onFinish }) {
 
     const next = [...selected, card];
     setSelected(next);
+    playArcadeSound('step', soundEnabled);
 
     if (next.length === 2) {
       const nextMoves = moves + 1;
@@ -324,12 +400,19 @@ function SyntaxMatchGame({ onFinish }) {
         const nextMatched = [...matchedIds, card.pairId];
         setMatchedIds(nextMatched);
         setSelected([]);
+        playArcadeSound('correct', soundEnabled, nextMatched.length);
+        onFeedback?.({ text: 'Matched!', tone: 'xp', x: 50 });
+        onComboChange?.(nextMatched.length);
         if (nextMatched.length === MATCH_PAIRS.length) {
           const score = Math.max(40, 140 - nextMoves * 5);
           onFinish('syntaxMatch', 'Syntax Match', score, 45);
+          playArcadeSound('win', soundEnabled);
+          onWin?.();
         }
       } else {
         setWrongFlash(true);
+        playArcadeSound('wrong', soundEnabled);
+        onComboChange?.(0);
         setTimeout(() => {
           setSelected([]);
           setWrongFlash(false);
@@ -344,6 +427,7 @@ function SyntaxMatchGame({ onFinish }) {
     setMatchedIds([]);
     setMoves(0);
     setWrongFlash(false);
+    onComboChange?.(0);
   };
 
   return (
@@ -367,7 +451,7 @@ function SyntaxMatchGame({ onFinish }) {
 
       {isComplete ? (
         <div className="py-10 text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-lg">
             <Sparkles className="h-8 w-8" />
           </div>
           <h3 className="mt-5 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
@@ -397,10 +481,10 @@ function SyntaxMatchGame({ onFinish }) {
               cardClass =
                 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 opacity-75 dark:text-emerald-300';
             } else if (active && wrongFlash) {
-              cardClass = 'border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300';
+              cardClass = 'animate-shake-soft border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300';
             } else if (active) {
               cardClass =
-                'border-blue-500 bg-blue-600 text-white shadow-md shadow-blue-600/20';
+                'border-blue-500 bg-blue-600 text-white shadow-md shadow-blue-600/20 scale-[1.02]';
             }
 
             return (
@@ -424,58 +508,180 @@ function SyntaxMatchGame({ onFinish }) {
 
 const GAME_TABS = [
   {
-    id: 'outputPredictor',
-    name: 'Output Predictor',
-    description: 'Beat the 20s clock & guess exact printed output',
-    icon: Terminal,
-    activeBg: 'bg-blue-600 text-white border-blue-600 shadow-blue-600/20',
+    id: 'bugHunterArcade',
+    name: 'Bug Hunter Arcade',
+    tag: 'ARCADE',
+    description: 'Catch falling buggy code before it hits the firewall',
+    icon: Zap,
+    activeBg: 'bg-gradient-to-br from-rose-500 via-purple-600 to-blue-600 text-white border-transparent shadow-purple-600/30',
   },
   {
     id: 'flexboxPuzzle',
-    name: 'Flexbox Frog',
-    description: 'Guide the cute frog onto lilypads with CSS',
+    name: 'CSS Layout Hop',
+    tag: 'VISUAL',
+    description: 'Hop the frog onto rippling lilypads using Flexbox',
     icon: LayoutGrid,
-    activeBg: 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-600/20',
+    activeBg: 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white border-transparent shadow-emerald-600/30',
+  },
+  {
+    id: 'logicVisualizer',
+    name: 'Logic Visualizer',
+    tag: 'TRACE',
+    description: 'Step through live variables & predict the final output',
+    icon: Cpu,
+    activeBg: 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white border-transparent shadow-blue-600/30',
+  },
+  {
+    id: 'outputPredictor',
+    name: 'Output Predictor',
+    tag: 'TIMED',
+    description: 'Beat the 20s clock & guess exact printed output',
+    icon: Terminal,
+    activeBg: 'bg-gradient-to-br from-blue-600 to-cyan-600 text-white border-transparent shadow-blue-600/30',
   },
   {
     id: 'quiz',
     name: 'Code Quiz Blitz',
-    description: 'Rapid questions across all 5 languages',
+    tag: 'BLITZ',
+    description: 'Rapid questions across Java, Python, C, HTML & CSS',
     icon: Gamepad2,
-    activeBg: 'bg-blue-600 text-white border-blue-600 shadow-blue-600/20',
+    activeBg: 'bg-gradient-to-br from-indigo-600 to-blue-600 text-white border-transparent shadow-indigo-600/30',
   },
   {
     id: 'bugBuster',
     name: 'Bug Buster',
-    description: 'Spot the broken line before it crashes',
+    tag: 'DEBUG',
+    description: 'Spot the broken line before the program crashes',
     icon: Bug,
-    activeBg: 'bg-purple-600 text-white border-purple-600 shadow-purple-600/20',
+    activeBg: 'bg-gradient-to-br from-purple-600 to-fuchsia-600 text-white border-transparent shadow-purple-600/30',
   },
   {
     id: 'syntaxMatch',
     name: 'Syntax Match',
-    description: 'Pair code symbols with what they do',
+    tag: 'MEMORY',
+    description: 'Pair code symbols with what they actually do',
     icon: Puzzle,
-    activeBg: 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-600/20',
+    activeBg: 'bg-gradient-to-br from-emerald-600 to-green-600 text-white border-transparent shadow-emerald-600/30',
   },
 ];
 
 export default function Games() {
-  const [activeGame, setActiveGame] = useState('outputPredictor');
+  const [activeGame, setActiveGame] = useState('bugHunterArcade');
+  const [soundEnabled, setSoundEnabled] = useState(readInitialSound);
+  const [sessionCombo, setSessionCombo] = useState(0);
+  const [pops, setPops] = useState([]);
+  const [confettiKey, setConfettiKey] = useState(0);
+  const popIdRef = useRef(1);
+
   const { gameHighScores, gameBestPct, isGameMaster, recordGameResult } = useProgress();
 
   const opPct = gameBestPct?.outputPredictor || 0;
   const fpPct = gameBestPct?.flexboxPuzzle || 0;
 
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SOUND_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      if (next) playArcadeSound('step', true);
+      return next;
+    });
+  };
+
+  const handleFeedback = useCallback(({ text, tone = 'xp', x = 50 }) => {
+    const id = popIdRef.current++;
+    setPops((prev) => [...prev.slice(-4), { id, text, tone, x }]);
+    setTimeout(() => {
+      setPops((prev) => prev.filter((p) => p.id !== id));
+    }, 1050);
+  }, []);
+
+  const handleWin = useCallback(() => {
+    setConfettiKey((k) => k + 1);
+  }, []);
+
+  const handleSwitchGame = (id) => {
+    setActiveGame(id);
+    setSessionCombo(0);
+    playArcadeSound('step', soundEnabled);
+  };
+
+  const sharedGameProps = {
+    onFinish: recordGameResult,
+    soundEnabled,
+    onFeedback: handleFeedback,
+    onComboChange: setSessionCombo,
+    onWin: handleWin,
+  };
+
   return (
-    <div className="animate-fade-up mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
-      <div className="max-w-2xl">
-        <h1 className="font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-          Coding Games
-        </h1>
-        <p className="mt-2 text-base text-slate-600 dark:text-slate-400">
-          Turn practice into play. Every finished round boosts your XP and updates your high scores.
-        </p>
+    <div className="animate-fade-up mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+      {/* Confetti Burst Canvas */}
+      <ConfettiCanvas burstKey={confettiKey} />
+
+      {/* Vibrant Arcade Header */}
+      <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-blue-600/10 via-purple-600/10 to-emerald-500/10 p-6 sm:p-8 dark:border-slate-800 dark:from-blue-600/15 dark:via-purple-600/15 dark:to-emerald-500/10">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-purple-500/20 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-12 left-8 h-40 w-40 rounded-full bg-emerald-500/20 blur-3xl"
+        />
+
+        <div className="relative flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-purple-700 shadow-sm dark:bg-slate-900/80 dark:text-purple-300">
+              <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
+              7 Interactive Coding Games
+            </span>
+            <h1 className="mt-3 font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
+              Coding Games Arcade
+            </h1>
+            <p className="mt-2 text-sm text-slate-600 sm:text-base dark:text-slate-300">
+              Squash falling bugs, hop across CSS ponds, and trace live code step by step. Chain combos for bonus XP and confetti wins!
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Live Combo Pill */}
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-extrabold transition-all ${
+                sessionCombo >= 2
+                  ? 'animate-combo-glow border-transparent bg-gradient-to-r from-blue-600 via-purple-600 to-emerald-500 text-white'
+                  : 'border-slate-200/90 bg-white/85 text-slate-600 dark:border-slate-700 dark:bg-slate-900/85 dark:text-slate-300'
+              }`}
+            >
+              <Flame className={`h-4 w-4 ${sessionCombo >= 2 ? 'fill-current' : 'text-amber-500'}`} />
+              <span>{sessionCombo >= 2 ? `Streak x${sessionCombo}!` : 'Combo Ready'}</span>
+            </div>
+
+            {/* Persisted Sound Toggle */}
+            <button
+              id="sound-toggle-btn"
+              type="button"
+              onClick={toggleSound}
+              className="inline-flex items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/90 px-4 py-2 text-xs font-bold text-slate-700 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-200"
+              aria-pressed={soundEnabled}
+            >
+              {soundEnabled ? (
+                <>
+                  <Volume2 className="h-4 w-4 text-emerald-500" />
+                  Sound On
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-4 w-4 text-slate-400" />
+                  Sound Off
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Game Master Badge Tracker */}
@@ -483,7 +689,7 @@ export default function Games() {
         id="game-master-banner"
         className={`mt-6 flex flex-col justify-between gap-4 rounded-3xl border p-5 sm:flex-row sm:items-center ${
           isGameMaster
-            ? 'border-emerald-500/40 bg-emerald-500/10 dark:bg-emerald-500/15'
+            ? 'animate-combo-glow border-emerald-500/40 bg-emerald-500/10 dark:bg-emerald-500/15'
             : 'border-purple-500/25 bg-white shadow-sm dark:border-purple-500/30 dark:bg-slate-900/90'
         }`}
       >
@@ -503,8 +709,8 @@ export default function Games() {
             </p>
             <p className="text-xs text-slate-600 dark:text-slate-400">
               {isGameMaster
-                ? 'Awesome work! You scored above 80% in both Output Predictor and Flexbox Frog (+100 bonus XP awarded).'
-                : 'Score above 80% in both Output Predictor and Flexbox Frog to earn +100 bonus XP.'}
+                ? 'Awesome work! You scored above 80% in both Output Predictor and CSS Layout Hop (+100 bonus XP awarded).'
+                : 'Score above 80% in both Output Predictor and CSS Layout Hop to earn +100 bonus XP.'}
             </p>
           </div>
         </div>
@@ -526,40 +732,57 @@ export default function Games() {
                 : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
             }`}
           >
-            Flexbox: {fpPct}% {fpPct > 80 ? '✓' : '/ >80%'}
+            Layout Hop: {fpPct}% {fpPct > 80 ? '✓' : '/ >80%'}
           </span>
         </div>
       </div>
 
       {/* Game Selector Cards */}
-      <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {GAME_TABS.map(({ id, name, description, icon: Icon, activeBg }) => {
+      <div className="mt-7 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {GAME_TABS.map(({ id, name, tag, description, icon: Icon, activeBg }) => {
           const active = activeGame === id;
           return (
             <button
               key={id}
               id={`game-tab-${id}`}
               type="button"
-              onClick={() => setActiveGame(id)}
-              className={`group flex flex-col items-start rounded-3xl border p-5 text-left transition-all duration-200 hover:-translate-y-0.5 ${
+              onClick={() => handleSwitchGame(id)}
+              className={`group flex flex-col items-start rounded-3xl border p-5 text-left transition-all duration-200 hover:-translate-y-1 ${
                 active
-                  ? `${activeBg} shadow-lg`
-                  : 'border-slate-200/80 bg-white text-slate-900 shadow-sm hover:border-blue-400/50 dark:border-slate-800 dark:bg-slate-900 dark:text-white'
+                  ? `${activeBg} shadow-xl`
+                  : 'border-slate-200/80 bg-white text-slate-900 shadow-sm hover:border-blue-400/50 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:text-white'
               }`}
             >
-              <div className="flex w-full items-center justify-between">
-                <Icon className="h-6 w-6" />
+              <div className="flex w-full items-center justify-between gap-2">
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  className={`flex h-10 w-10 items-center justify-center rounded-2xl transition-transform duration-200 group-hover:scale-105 ${
                     active
                       ? 'bg-white/20 text-white'
-                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
                   }`}
                 >
-                  Best: {gameHighScores[id] || 0}
+                  <Icon className="h-5 w-5" />
                 </span>
+                <div className="flex flex-col items-end gap-1">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tracking-wider ${
+                      active
+                        ? 'bg-white/25 text-white'
+                        : 'bg-blue-500/10 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
+                    }`}
+                  >
+                    {tag}
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold ${
+                      active ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    Best: {gameHighScores[id] || 0}
+                  </span>
+                </div>
               </div>
-              <h2 className="mt-4 font-display text-lg font-bold">{name}</h2>
+              <h2 className="mt-4 font-display text-base font-extrabold">{name}</h2>
               <p
                 className={`mt-1 text-xs leading-relaxed ${
                   active ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'
@@ -573,12 +796,15 @@ export default function Games() {
       </div>
 
       {/* Active Game Arena */}
-      <div className="mt-8 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900/90">
-        {activeGame === 'outputPredictor' && <OutputPredictorGame onFinish={recordGameResult} />}
-        {activeGame === 'flexboxPuzzle' && <FlexboxFrogGame onFinish={recordGameResult} />}
-        {activeGame === 'quiz' && <QuizGame onFinish={recordGameResult} />}
-        {activeGame === 'bugBuster' && <BugBusterGame onFinish={recordGameResult} />}
-        {activeGame === 'syntaxMatch' && <SyntaxMatchGame onFinish={recordGameResult} />}
+      <div className="relative mt-8 overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-md sm:p-8 dark:border-slate-800 dark:bg-slate-900/95">
+        <XpPopLayer pops={pops} />
+        {activeGame === 'bugHunterArcade' && <BugHunterArcadeGame {...sharedGameProps} />}
+        {activeGame === 'flexboxPuzzle' && <FlexboxFrogGame {...sharedGameProps} />}
+        {activeGame === 'logicVisualizer' && <LogicVisualizerGame {...sharedGameProps} />}
+        {activeGame === 'outputPredictor' && <OutputPredictorGame {...sharedGameProps} />}
+        {activeGame === 'quiz' && <QuizGame {...sharedGameProps} />}
+        {activeGame === 'bugBuster' && <BugBusterGame {...sharedGameProps} />}
+        {activeGame === 'syntaxMatch' && <SyntaxMatchGame {...sharedGameProps} />}
       </div>
     </div>
   );

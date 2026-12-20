@@ -3,7 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  BookMarked,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Circle,
   Clock,
   Lightbulb,
@@ -12,7 +15,7 @@ import {
 } from 'lucide-react';
 import CodeBlock from '../components/CodeBlock';
 import LessonQuiz from '../components/LessonQuiz';
-import { getLanguageById, LANGUAGES } from '../data/languages';
+import { getLanguageById, LANGUAGES, MODULE_LEVELS } from '../data/languages';
 import { useProgress } from '../context/ProgressContext';
 
 const FILE_EXT = {
@@ -25,12 +28,27 @@ const FILE_EXT = {
   css: 'styles.css',
 };
 
+const LEVEL_BADGE_STYLES = {
+  Beginner: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+  Intermediate: 'bg-purple-500/12 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300',
+  Advanced: 'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300',
+};
+
+const LEVEL_DOT_STYLES = {
+  Beginner: 'bg-emerald-500',
+  Intermediate: 'bg-purple-500',
+  Advanced: 'bg-amber-500',
+};
+
 export default function Courses() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialLangId = searchParams.get('lang') || 'python';
   const language = getLanguageById(initialLangId);
 
   const [lessonIndexByLang, setLessonIndexByLang] = useState({});
+  const [levelFilter, setLevelFilter] = useState('All');
+  const [collapsedModules, setCollapsedModules] = useState({});
+
   const lessonIndex = lessonIndexByLang[language.id] ?? 0;
   const setLessonIndex = (updater) => {
     setLessonIndexByLang((prev) => {
@@ -39,6 +57,7 @@ export default function Courses() {
       return { ...prev, [language.id]: next };
     });
   };
+
   const { isLessonComplete, toggleLessonComplete, completedLessons } = useProgress();
 
   const activeLesson = language.lessons[lessonIndex] || language.lessons[0];
@@ -46,8 +65,24 @@ export default function Courses() {
   const langDoneCount = language.lessons.filter((l) => completedLessons.includes(l.id)).length;
   const langPct = Math.round((langDoneCount / language.lessons.length) * 100);
 
+  // Organize lessons into Beginner / Intermediate / Advanced modules
+  const modules = MODULE_LEVELS.filter((lvl) => levelFilter === 'All' || levelFilter === lvl)
+    .map((lvl) => {
+      const items = language.lessons
+        .map((lesson, globalIndex) => ({ lesson, globalIndex }))
+        .filter(({ lesson }) => lesson.level === lvl);
+      const doneCount = items.filter(({ lesson }) => completedLessons.includes(lesson.id)).length;
+      return { level: lvl, items, doneCount };
+    })
+    .filter((mod) => mod.items.length > 0);
+
   const handleSelectLanguage = (id) => {
     setSearchParams({ lang: id });
+  };
+
+  const toggleModule = (lvl) => {
+    const key = `${language.id}-${lvl}`;
+    setCollapsedModules((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   return (
@@ -58,7 +93,8 @@ export default function Courses() {
           Interactive Courses
         </h1>
         <p className="mt-2.5 text-base text-slate-600 dark:text-slate-400">
-          Work through short, student-friendly lessons and earn +50 XP for every lesson you finish.
+          Structured Beginner, Intermediate, and Advanced modules across all 7 languages. Earn
+          +50 XP for every lesson you complete — synced automatically when signed in.
         </p>
       </div>
 
@@ -102,12 +138,12 @@ export default function Courses() {
 
       {/* Main Split Workspace */}
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Sidebar Syllabus */}
+        {/* Sidebar Grouped Modules */}
         <aside className="lg:col-span-4">
           <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/90">
             <div className="flex items-center gap-3">
               <div
-                className={`flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br ${language.iconBg} font-display text-base font-extrabold text-white`}
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${language.iconBg} font-display text-base font-extrabold text-white`}
               >
                 {language.shortCode}
               </div>
@@ -128,63 +164,111 @@ export default function Courses() {
               />
             </div>
 
-            <div className="mt-5 space-y-2">
-              {language.lessons.map((lesson, idx) => {
-                const selected = idx === lessonIndex;
-                const finished = isLessonComplete(lesson.id);
+            {/* Module Level Filter Pills */}
+            <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter by module level">
+              {['All', ...MODULE_LEVELS].map((lvl) => {
+                const active = levelFilter === lvl;
                 return (
                   <button
-                    key={lesson.id}
+                    key={lvl}
+                    id={`module-filter-${lvl.toLowerCase()}`}
                     type="button"
-                    onClick={() => setLessonIndex(idx)}
-                    className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all duration-200 ${
-                      selected
-                        ? 'border-blue-500/60 bg-blue-50/80 dark:border-blue-500/50 dark:bg-blue-500/10'
-                        : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                    onClick={() => setLevelFilter(lvl)}
+                    className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
                   >
-                    <span className="mt-0.5 shrink-0">
-                      {finished ? (
-                        <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                      ) : (
-                        <Circle
-                          className={`h-5 w-5 ${
-                            selected
-                              ? 'text-blue-600 dark:text-blue-400'
-                              : 'text-slate-300 dark:text-slate-600'
-                          }`}
-                        />
-                      )}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={`text-sm font-semibold ${
-                          selected
-                            ? 'text-blue-700 dark:text-blue-300'
-                            : 'text-slate-800 dark:text-slate-200'
-                        }`}
-                      >
-                        {idx + 1}. {lesson.title}
-                      </p>
-                      <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {lesson.duration}
-                        </span>
-                        {lesson.level && (
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                              lesson.level === 'Intermediate'
-                                ? 'bg-purple-500/12 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300'
-                                : 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                            }`}
-                          >
-                            {lesson.level}
-                          </span>
-                        )}
-                      </p>
-                    </div>
+                    {lvl}
                   </button>
+                );
+              })}
+            </div>
+
+            {/* Grouped Accordion Modules */}
+            <div className="mt-4 space-y-3">
+              {modules.map(({ level, items, doneCount }) => {
+                const key = `${language.id}-${level}`;
+                const collapsed = Boolean(collapsedModules[key]) && levelFilter === 'All';
+                return (
+                  <div
+                    key={level}
+                    className="rounded-2xl border border-slate-200/70 bg-slate-50/50 p-2 dark:border-slate-800 dark:bg-slate-800/30"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleModule(level)}
+                      aria-expanded={!collapsed}
+                      className="flex w-full items-center justify-between rounded-xl px-2 py-2 text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70"
+                    >
+                      <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        <span className={`h-2 w-2 rounded-full ${LEVEL_DOT_STYLES[level]}`} />
+                        {level}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        <span>
+                          {doneCount}/{items.length}
+                        </span>
+                        {collapsed ? (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                    </button>
+
+                    {!collapsed && (
+                      <div className="mt-1 space-y-1">
+                        {items.map(({ lesson, globalIndex }) => {
+                          const selected = globalIndex === lessonIndex;
+                          const finished = isLessonComplete(lesson.id);
+                          return (
+                            <button
+                              key={lesson.id}
+                              id={`lesson-nav-${lesson.id}`}
+                              type="button"
+                              onClick={() => setLessonIndex(globalIndex)}
+                              className={`flex w-full items-start gap-2.5 rounded-xl border p-2.5 text-left transition-all duration-150 ${
+                                selected
+                                  ? 'border-blue-500/60 bg-white shadow-sm dark:border-blue-500/50 dark:bg-blue-500/15'
+                                  : 'border-transparent hover:bg-white/80 dark:hover:bg-slate-800/60'
+                              }`}
+                            >
+                              <span className="mt-0.5 shrink-0">
+                                {finished ? (
+                                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                                ) : (
+                                  <Circle
+                                    className={`h-4 w-4 ${
+                                      selected
+                                        ? 'text-blue-600 dark:text-blue-400'
+                                        : 'text-slate-300 dark:text-slate-600'
+                                    }`}
+                                  />
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p
+                                  className={`text-xs font-semibold leading-snug sm:text-[13px] ${
+                                    selected
+                                      ? 'text-blue-700 dark:text-blue-300'
+                                      : 'text-slate-800 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {globalIndex + 1}. {lesson.title}
+                                </p>
+                                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                  <Clock className="h-3 w-3" />
+                                  {lesson.duration}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -202,12 +286,10 @@ export default function Courses() {
                 {activeLesson.level && (
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                      activeLesson.level === 'Intermediate'
-                        ? 'bg-purple-500/12 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300'
-                        : 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                      LEVEL_BADGE_STYLES[activeLesson.level] || LEVEL_BADGE_STYLES.Beginner
                     }`}
                   >
-                    {activeLesson.level}
+                    {activeLesson.level} Module
                   </span>
                 )}
               </div>
@@ -224,10 +306,40 @@ export default function Courses() {
               {activeLesson.summary}
             </p>
 
+            {/* Clear Explanation */}
             <div className="mt-6 rounded-2xl bg-slate-50 p-5 text-sm leading-relaxed text-slate-700 sm:text-base dark:bg-slate-800/60 dark:text-slate-300">
               {activeLesson.concept}
             </div>
 
+            {/* Key Terms Defined */}
+            {activeLesson.keyTerms?.length > 0 && (
+              <section
+                aria-label="Key terms"
+                className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-950/50"
+              >
+                <h3 className="flex items-center gap-2 font-display text-sm font-bold text-slate-900 dark:text-white">
+                  <BookMarked className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  Key Terms
+                </h3>
+                <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {activeLesson.keyTerms.map(({ term, definition }) => (
+                    <div
+                      key={term}
+                      className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60"
+                    >
+                      <dt className="font-mono text-xs font-bold text-blue-700 dark:text-blue-300">
+                        {term}
+                      </dt>
+                      <dd className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                        {definition}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
+
+            {/* Commented Runnable Code Example */}
             <div className="mt-6">
               <CodeBlock
                 code={activeLesson.code}
@@ -276,7 +388,13 @@ export default function Courses() {
                 </button>
 
                 <Link
+                  id="try-in-playground-btn"
                   to={`/playground?lang=${language.id}`}
+                  state={{
+                    lang: language.id,
+                    code: activeLesson.code,
+                    lessonTitle: activeLesson.title,
+                  }}
                   className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-purple-400 hover:text-purple-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-purple-400/70 dark:hover:text-purple-300"
                 >
                   <Play className="h-4 w-4" />

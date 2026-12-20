@@ -9,23 +9,23 @@ function tokenizeLine(line, langKey) {
     pattern = /(<!--.*?-->)|("[^"]*"|'[^']*')|(<\/?[a-zA-Z0-9-]+|\/?>)|(\s[a-zA-Z-]+(?==))/g;
   } else if (langKey === 'css') {
     pattern =
-      /(\/\*.*?\*\/)|(@media|@import|:root|:hover)|("[^"]*"|'[^']*')|(--[a-zA-Z-]+)|([a-zA-Z-]+(?=\s*:))|(#[0-9a-fA-F]{3,8}\b)|(\b\d+(?:\.\d+)?(?:px|rem|em|%|fr|s|ms|vw|vh)?\b)/g;
+      /(\/\*.*?\*\/)|(@media|@import|@keyframes|:root|:hover|:has)|("[^"]*"|'[^']*')|(--[a-zA-Z-]+)|([a-zA-Z-]+(?=\s*:))|(#[0-9a-fA-F]{3,8}\b)|(\b\d+(?:\.\d+)?(?:px|rem|em|%|fr|s|ms|vw|vh)?\b)/g;
   } else if (langKey === 'python') {
     pattern =
-      /(#.*$)|(f?"(?:\\.|[^"\\])*"|f?'(?:\\.|[^'\\])*')|(\b(?:def|return|for|in|if|elif|else|import|from|True|False|None|and|or|not|print|range|len|int|str|list)\b)|(\b\d+(?:\.\d+)?\b)/g;
+      /(#.*$)|(f?"(?:\\.|[^"\\])*"|f?'(?:\\.|[^'\\])*')|(\b(?:def|class|return|yield|try|except|finally|raise|for|while|in|if|elif|else|import|from|True|False|None|and|or|not|print|range|len|int|str|list|super|self|ZeroDivisionError)\b)|(\b\d+(?:\.\d+)?\b)/g;
   } else if (langKey === 'cpp') {
     pattern =
-      /(\/\/.*$)|(#include\s*<[^>]+>)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:int|float|double|char|bool|void|string|using|namespace|std|cout|cin|endl|return|if|else|for|while|const|true|false)\b)|(\b\d+(?:\.\d+)?\b)/g;
+      /(\/\/.*$)|(#include\s*<[^>]+>)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:int|float|double|char|bool|void|string|vector|unordered_map|map|auto|template|typename|class|public|private|protected|unique_ptr|make_unique|using|namespace|std|cout|cin|endl|sort|return|if|else|for|while|const|true|false)\b)|(\b\d+(?:\.\d+)?\b)/g;
   } else if (langKey === 'javascript') {
     pattern =
-      /(\/\/.*$)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:const|let|var|function|return|for|of|in|if|else|true|false|null|undefined|console|new|typeof)\b|=>)|(\b\d+(?:\.\d+)?\b)/g;
+      /(\/\/.*$)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:const|let|var|function|async|await|try|catch|finally|throw|return|for|of|in|if|else|true|false|null|undefined|console|Promise|JSON|document|new|typeof)\b|=>)|(\b\d+(?:\.\d+)?\b)/g;
   } else if (langKey === 'c') {
     pattern =
-      /(\/\/.*$)|(#include\s*<[^>]+>)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:int|float|double|char|void|return|if|else|for|while|const|struct|printf|strlen|strcmp|sizeof)\b)|(\b\d+(?:\.\d+)?\b)/g;
+      /(\/\/.*$)|(#include\s*<[^>]+>)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:int|float|double|char|void|return|if|else|for|while|const|struct|FILE|malloc|free|fopen|fprintf|fclose|NULL|printf|strlen|strcmp|sizeof)\b)|(\b\d+(?:\.\d+)?\b)/g;
   } else {
     // Java and default C-like
     pattern =
-      /(\/\/.*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:public|private|class|static|void|int|double|float|boolean|char|String|ArrayList|Integer|new|return|if|else|for|while|true|false|import|System|Math)\b)|(\b\d+(?:\.\d+)?\b)/g;
+      /(\/\/.*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(@Override\b|\b(?:public|private|protected|class|extends|implements|super|this|static|void|int|double|float|boolean|char|String|List|ArrayList|HashMap|HashSet|Integer|NumberFormatException|try|catch|finally|new|return|if|else|for|while|true|false|import|System|Math)\b)|(\b\d+(?:\.\d+)?\b)/g;
   }
 
   let lastIndex = 0;

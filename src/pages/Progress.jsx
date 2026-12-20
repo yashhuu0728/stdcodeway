@@ -70,7 +70,7 @@ export default function Progress() {
     {
       id: 'game-master',
       title: 'Game Master',
-      desc: 'Score > 80% in Output Predictor & Flexbox Frog',
+      desc: 'Score > 80% in Output Predictor & CSS Layout Hop',
       unlocked: isGameMaster,
       accent: 'bg-purple-600/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400',
     },
@@ -359,15 +359,27 @@ export default function Progress() {
             </h3>
             <ul className="mt-4 divide-y divide-slate-100 text-sm dark:divide-slate-800">
               <li className="flex items-center justify-between py-2.5">
-                <span className="text-slate-600 dark:text-slate-300">Output Predictor</span>
-                <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
-                  {gameHighScores.outputPredictor || 0} pts ({gameBestPct?.outputPredictor || 0}%)
+                <span className="text-slate-600 dark:text-slate-300">Bug Hunter Arcade</span>
+                <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                  {gameHighScores.bugHunterArcade || 0} pts
                 </span>
               </li>
               <li className="flex items-center justify-between py-2.5">
-                <span className="text-slate-600 dark:text-slate-300">Flexbox Frog</span>
+                <span className="text-slate-600 dark:text-slate-300">CSS Layout Hop</span>
                 <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
                   {gameHighScores.flexboxPuzzle || 0} pts ({gameBestPct?.flexboxPuzzle || 0}%)
+                </span>
+              </li>
+              <li className="flex items-center justify-between py-2.5">
+                <span className="text-slate-600 dark:text-slate-300">Logic Visualizer</span>
+                <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
+                  {gameHighScores.logicVisualizer || 0} pts
+                </span>
+              </li>
+              <li className="flex items-center justify-between py-2.5">
+                <span className="text-slate-600 dark:text-slate-300">Output Predictor</span>
+                <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
+                  {gameHighScores.outputPredictor || 0} pts ({gameBestPct?.outputPredictor || 0}%)
                 </span>
               </li>
               <li className="flex items-center justify-between py-2.5">

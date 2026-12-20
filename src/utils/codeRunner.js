@@ -243,7 +243,7 @@ function formatCPrintf(argStr, vars) {
     }
     return String(val);
   });
-  return fmt.replace(/\n$/, '');
+  return fmt.replace(/%%/g, '%').replace(/\n$/, '');
 }
 
 function runC(code) {

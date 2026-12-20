@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  Flame,
   RotateCcw,
   SkipForward,
   Sparkles,
@@ -12,12 +13,14 @@ import {
   FLEX_JUSTIFY_OPTIONS,
   FLEX_PUZZLES,
 } from '../../data/gamesData';
+import { playArcadeSound } from '../../utils/arcadeSound';
 
-function FrogSprite({ matched }) {
+function FrogSprite({ matched, hopKey }) {
   return (
     <div
-      className={`flex h-14 w-14 items-center justify-center rounded-2xl transition-transform duration-300 ${
-        matched ? 'scale-110' : 'animate-float-slow'
+      key={hopKey}
+      className={`animate-frog-hop flex h-14 w-14 items-center justify-center rounded-2xl transition-transform duration-300 ${
+        matched ? 'scale-110' : ''
       }`}
       aria-label="Cute frog"
     >
@@ -49,39 +52,82 @@ function FrogSprite({ matched }) {
 
 function Lilypad({ matched }) {
   return (
-    <div
-      className={`flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed transition-all duration-300 ${
-        matched
-          ? 'scale-105 border-emerald-300 bg-emerald-400/40 shadow-lg shadow-emerald-400/40'
-          : 'border-emerald-300/80 bg-emerald-500/20'
-      }`}
-    >
-      <div
-        className={`h-12 w-12 rounded-full transition-colors ${
-          matched ? 'bg-emerald-400/50' : 'bg-emerald-500/25'
+    <div className="relative flex h-16 w-16 items-center justify-center">
+      {/* Water ripple ring */}
+      <span
+        aria-hidden="true"
+        className={`animate-ripple pointer-events-none absolute inset-0 rounded-full border-2 ${
+          matched ? 'border-emerald-300' : 'border-sky-200/50'
         }`}
       />
+      <div
+        className={`flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed transition-all duration-300 ${
+          matched
+            ? 'scale-105 border-emerald-200 bg-emerald-400/45 shadow-lg shadow-emerald-400/50'
+            : 'border-emerald-300/80 bg-emerald-500/20'
+        }`}
+      >
+        <div
+          className={`h-12 w-12 rounded-full transition-colors ${
+            matched ? 'bg-emerald-300/60' : 'bg-emerald-500/25'
+          }`}
+        />
+      </div>
     </div>
   );
 }
 
-export default function FlexboxFrogGame({ onFinish }) {
+export default function FlexboxFrogGame({
+  onFinish,
+  soundEnabled = true,
+  onFeedback,
+  onComboChange,
+  onWin,
+}) {
   const [index, setIndex] = useState(0);
   const [justify, setJustify] = useState('flex-start');
   const [align, setAlign] = useState('flex-start');
   const [solvedCount, setSolvedCount] = useState(0);
+  const [streak, setStreak] = useState(0);
   const [skippedIds, setSkippedIds] = useState([]);
   const [done, setDone] = useState(false);
 
   const level = FLEX_PUZZLES[index];
   const isMatched = justify === level.targetJustify && align === level.targetAlign;
+  const hopKey = `${index}-${justify}-${align}`;
+
+  const updateLayout = (axis, value) => {
+    const nextJustify = axis === 'justify' ? value : justify;
+    const nextAlign = axis === 'align' ? value : align;
+    if (axis === 'justify') setJustify(value);
+    if (axis === 'align') setAlign(value);
+
+    const matchedNow =
+      nextJustify === level.targetJustify && nextAlign === level.targetAlign;
+    if (matchedNow) {
+      playArcadeSound('correct', soundEnabled, streak + 1);
+      onFeedback?.({
+        text: 'Lilypad reached! +20 XP',
+        tone: streak >= 1 ? 'combo' : 'xp',
+        x: 50,
+      });
+    } else {
+      playArcadeSound('hop', soundEnabled);
+    }
+  };
 
   const advance = (didSolve) => {
     const nextSolved = solvedCount + (didSolve ? 1 : 0);
+    const nextStreak = didSolve ? streak + 1 : 0;
+    setStreak(nextStreak);
+    onComboChange?.(nextStreak);
+
     if (!didSolve) {
       setSkippedIds((prev) => [...prev, level.id]);
+      playArcadeSound('wrong', soundEnabled);
     } else {
       setSolvedCount(nextSolved);
+      playArcadeSound('step', soundEnabled);
     }
 
     if (index + 1 >= FLEX_PUZZLES.length) {
@@ -89,12 +135,15 @@ export default function FlexboxFrogGame({ onFinish }) {
       const score = nextSolved * 25;
       const xpEarned = Math.max(20, nextSolved * 20 + (pct > 80 ? 25 : 0));
       setDone(true);
-      onFinish('flexboxPuzzle', 'CSS Flexbox Frog', score, xpEarned, pct);
+      onFinish?.('flexboxPuzzle', 'CSS Layout Hop', score, xpEarned, pct);
+      if (pct > 80) {
+        playArcadeSound('win', soundEnabled);
+        onWin?.();
+      }
       return;
     }
 
     setIndex((i) => i + 1);
-    // Reset to a non-matching starting layout so each puzzle feels fresh
     const nextLevel = FLEX_PUZZLES[index + 1];
     setJustify(nextLevel.targetJustify === 'flex-start' ? 'center' : 'flex-start');
     setAlign(nextLevel.targetAlign === 'flex-start' ? 'center' : 'flex-start');
@@ -105,8 +154,10 @@ export default function FlexboxFrogGame({ onFinish }) {
     setJustify('flex-start');
     setAlign('flex-start');
     setSolvedCount(0);
+    setStreak(0);
     setSkippedIds([]);
     setDone(false);
+    onComboChange?.(0);
   };
 
   if (done) {
@@ -117,7 +168,7 @@ export default function FlexboxFrogGame({ onFinish }) {
 
     return (
       <div className="py-10 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-lg shadow-emerald-500/25">
           <Trophy className="h-8 w-8" />
         </div>
         <h3 className="mt-5 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
@@ -160,9 +211,17 @@ export default function FlexboxFrogGame({ onFinish }) {
         <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-emerald-700 dark:text-emerald-300">
           Puzzle {index + 1} / {FLEX_PUZZLES.length}
         </span>
-        <span className="text-slate-600 dark:text-slate-300">
-          Solved: {solvedCount}/{FLEX_PUZZLES.length}
-        </span>
+        <div className="flex items-center gap-2.5">
+          {streak >= 2 && (
+            <span className="animate-combo-glow inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-emerald-500 to-blue-600 px-2.5 py-1 text-white">
+              <Flame className="h-3.5 w-3.5" />
+              {streak}x streak
+            </span>
+          )}
+          <span className="text-slate-600 dark:text-slate-300">
+            Solved: {solvedCount}/{FLEX_PUZZLES.length}
+          </span>
+        </div>
       </div>
 
       <h3 className="mt-4 font-display text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">
@@ -171,7 +230,28 @@ export default function FlexboxFrogGame({ onFinish }) {
       <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{level.hint}</p>
 
       {/* Interactive Pond Stage */}
-      <div className="relative mt-5 h-60 overflow-hidden rounded-3xl border border-sky-400/30 bg-gradient-to-br from-sky-700 via-blue-700 to-teal-700 p-4 shadow-inner sm:h-64">
+      <div className="relative mt-5 h-60 overflow-hidden rounded-3xl border border-sky-400/35 bg-gradient-to-br from-sky-700 via-blue-700 to-teal-700 p-4 shadow-inner sm:h-64">
+        {/* Ambient pond shimmer */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-8 top-4 h-36 w-36 rounded-full bg-cyan-300/20 blur-2xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-8 right-6 h-40 w-40 rounded-full bg-emerald-300/20 blur-2xl"
+        />
+
+        {/* Subtle pond coordinate grid */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-15"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(255,255,255,0.4) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.4) 1px, transparent 1px)',
+            backgroundSize: '33.33% 33.33%',
+          }}
+        />
+
         {/* Target Lilypad Layer */}
         <div
           className="pointer-events-none absolute inset-4 flex"
@@ -187,7 +267,7 @@ export default function FlexboxFrogGame({ onFinish }) {
 
         {/* Frog Layer */}
         <div
-          className="relative z-10 flex h-full w-full"
+          className="relative z-10 flex h-full w-full transition-all duration-300"
           style={{
             justifyContent: justify,
             alignItems: align,
@@ -195,14 +275,14 @@ export default function FlexboxFrogGame({ onFinish }) {
         >
           {Array.from({ length: level.frogs }).map((_, i) => (
             <div key={i} className="flex h-16 w-16 items-center justify-center">
-              <FrogSprite matched={isMatched} />
+              <FrogSprite matched={isMatched} hopKey={`${hopKey}-${i}`} />
             </div>
           ))}
         </div>
 
         {/* Matched Toast Pill inside Pond */}
         {isMatched && (
-          <div className="absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full bg-white/95 px-3.5 py-1 text-xs font-bold text-emerald-700 shadow-lg">
+          <div className="animate-fade-up absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full bg-white/95 px-3.5 py-1 text-xs font-bold text-emerald-700 shadow-lg">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3.5 w-3.5" />
               Lilypad reached!
@@ -234,7 +314,7 @@ export default function FlexboxFrogGame({ onFinish }) {
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setJustify(opt.value)}
+                  onClick={() => updateLayout('justify', opt.value)}
                   className={`rounded-xl border px-3 py-2 font-mono text-xs font-semibold transition-all ${
                     active
                       ? 'border-blue-600 bg-blue-600 text-white shadow-sm dark:border-blue-500 dark:bg-blue-500'
@@ -259,7 +339,7 @@ export default function FlexboxFrogGame({ onFinish }) {
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setAlign(opt.value)}
+                  onClick={() => updateLayout('align', opt.value)}
                   className={`rounded-xl border px-3 py-2 font-mono text-xs font-semibold transition-all ${
                     active
                       ? 'border-purple-600 bg-purple-600 text-white shadow-sm dark:border-purple-500 dark:bg-purple-500'
