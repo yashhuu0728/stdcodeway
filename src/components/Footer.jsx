@@ -6,6 +6,7 @@ const QUICK_LINKS = [
   { to: '/', label: 'Home' },
   { to: '/courses', label: 'Courses' },
   { to: '/playground', label: 'Playground' },
+  { to: '/terminal', label: 'Terminal' },
   { to: '/games', label: 'Games' },
   { to: '/progress', label: 'Progress' },
 ];

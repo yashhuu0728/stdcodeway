@@ -12,6 +12,7 @@ import {
   Lightbulb,
   Play,
   Sparkles,
+  SquareTerminal,
 } from 'lucide-react';
 import CodeBlock from '../components/CodeBlock';
 import LessonQuiz from '../components/LessonQuiz';
@@ -26,6 +27,8 @@ const FILE_EXT = {
   javascript: 'script.js',
   html: 'index.html',
   css: 'styles.css',
+  linux: 'session.sh',
+  windows: 'commands.bat',
 };
 
 const LEVEL_BADGE_STYLES = {
@@ -93,8 +96,9 @@ export default function Courses() {
           Interactive Courses
         </h1>
         <p className="mt-2.5 text-base text-slate-600 dark:text-slate-400">
-          Structured Beginner, Intermediate, and Advanced modules across all 7 languages. Earn
-          +50 XP for every lesson you complete — synced automatically when signed in.
+          Structured Beginner, Intermediate, and Advanced modules across all {LANGUAGES.length}{' '}
+          tracks — including Linux &amp; Windows commands. Earn +50 XP for every lesson you complete
+          — synced automatically when signed in.
         </p>
       </div>
 
@@ -356,8 +360,13 @@ export default function Courses() {
               </p>
             </div>
 
-            {/* 2-Question Quick Quiz */}
-            <LessonQuiz key={activeLesson.id} questions={activeLesson.quiz} />
+            {/* Randomized Quick Quiz */}
+            <LessonQuiz
+              key={activeLesson.id}
+              questions={activeLesson.quiz}
+              courseId={language.id}
+              courseName={language.name}
+            />
 
             {/* Lesson Actions */}
             <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/80 pt-6 dark:border-slate-800">
@@ -387,19 +396,34 @@ export default function Courses() {
                   )}
                 </button>
 
-                <Link
-                  id="try-in-playground-btn"
-                  to={`/playground?lang=${language.id}`}
-                  state={{
-                    lang: language.id,
-                    code: activeLesson.code,
-                    lessonTitle: activeLesson.title,
-                  }}
-                  className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-purple-400 hover:text-purple-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-purple-400/70 dark:hover:text-purple-300"
-                >
-                  <Play className="h-4 w-4" />
-                  <span>Try in Playground</span>
-                </Link>
+                {language.id === 'linux' || language.id === 'windows' ? (
+                  <Link
+                    id="try-in-terminal-btn"
+                    to={`/terminal?os=${language.id}&cmd=${encodeURIComponent(activeLesson.terminalCmd || (language.id === 'linux' ? 'ls -la' : 'dir'))}`}
+                    state={{
+                      os: language.id,
+                      cmd: activeLesson.terminalCmd || (language.id === 'linux' ? 'ls -la' : 'dir'),
+                    }}
+                    className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-emerald-400/70 dark:hover:text-emerald-300"
+                  >
+                    <SquareTerminal className="h-4 w-4" />
+                    <span>Try in Terminal</span>
+                  </Link>
+                ) : (
+                  <Link
+                    id="try-in-playground-btn"
+                    to={`/playground?lang=${language.id}`}
+                    state={{
+                      lang: language.id,
+                      code: activeLesson.code,
+                      lessonTitle: activeLesson.title,
+                    }}
+                    className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-purple-400 hover:text-purple-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-purple-400/70 dark:hover:text-purple-300"
+                  >
+                    <Play className="h-4 w-4" />
+                    <span>Try in Playground</span>
+                  </Link>
+                )}
               </div>
 
               <div className="flex items-center gap-2">

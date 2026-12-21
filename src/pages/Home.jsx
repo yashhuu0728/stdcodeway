@@ -5,6 +5,7 @@ import {
   Gamepad2,
   Play,
   Sparkles,
+  SquareTerminal,
   Terminal,
   Trophy,
 } from 'lucide-react';
@@ -18,7 +19,7 @@ const FEATURES = [
     to: '/courses',
     title: 'Bite-Sized Lessons',
     description:
-      'Clear explanations and copy-ready code examples across all 7 core student languages.',
+      'Clear explanations and copy-ready examples across 9 tracks — including Linux & Windows commands.',
     cta: 'Explore courses',
     icon: BookOpen,
     iconStyle: 'bg-blue-600/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400',
@@ -26,19 +27,29 @@ const FEATURES = [
   },
   {
     to: '/playground',
-    title: 'Live Playground',
+    title: 'Strict Playground',
     description:
-      'Experiment with HTML & CSS in real time, or test Python, Java, and C snippets in the browser.',
+      'Experiment with HTML, CSS, JS, Python, Java, C, and C++ with strict line-level typo and error hints.',
     cta: 'Open playground',
     icon: Terminal,
     iconStyle: 'bg-purple-600/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400',
     ctaStyle: 'text-purple-600 dark:text-purple-400',
   },
   {
+    to: '/terminal',
+    title: 'Dual Terminal + AI Bot',
+    description:
+      'Practice real Linux Bash and Windows CMD commands with live inline AI suggestions and fixes.',
+    cta: 'Launch terminal',
+    icon: SquareTerminal,
+    iconStyle: 'bg-teal-500/15 text-teal-700 dark:bg-teal-500/20 dark:text-teal-300',
+    ctaStyle: 'text-teal-600 dark:text-teal-400',
+  },
+  {
     to: '/games',
     title: 'Play & Earn XP',
     description:
-      'Bust bugs, beat quiz streaks, and match syntax cards to level up your coding profile.',
+      'Bust bugs, beat randomized quiz streaks across 540+ questions, and level up your coding profile.',
     cta: 'Play mini-games',
     icon: Gamepad2,
     iconStyle: 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400',
@@ -67,8 +78,9 @@ export default function Home() {
               </h1>
 
               <p className="mt-5 max-w-lg text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-                Master Java, Python, C, C++, JavaScript, HTML, and CSS through interactive lessons,
-                a hands-on playground, and fast coding mini-games — all in one friendly workspace.
+                Master Java, Python, C, C++, JavaScript, HTML, CSS, Linux, and Windows commands
+                through interactive lessons, dual AI-assisted terminals, a strict playground, and
+                fast coding mini-games.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3.5">
@@ -97,7 +109,7 @@ export default function Home() {
                   <span className="font-display text-xl font-extrabold text-slate-900 dark:text-white">
                     {LANGUAGES.length}
                   </span>
-                  <span className="ml-1.5 text-slate-600 dark:text-slate-400">Languages</span>
+                  <span className="ml-1.5 text-slate-600 dark:text-slate-400">Tracks</span>
                 </div>
                 <div>
                   <span className="font-display text-xl font-extrabold text-slate-900 dark:text-white">
@@ -136,10 +148,10 @@ export default function Home() {
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <h2 className="font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-              Pick Your Language
+              Pick Your Track
             </h2>
             <p className="mt-2 max-w-xl text-base text-slate-600 dark:text-slate-400">
-              Start from scratch or sharpen your skills with seven essential student tracks.
+              Start from scratch or sharpen your skills across 9 student programming and terminal tracks.
             </p>
           </div>
           <Link
@@ -151,7 +163,7 @@ export default function Home() {
           </Link>
         </div>
 
-        {/* Balanced centered flex grid for all 7 language cards */}
+        {/* Balanced centered flex grid for all 9 language & OS tracks */}
         <div className="mt-10 flex flex-wrap justify-center gap-6">
           {LANGUAGES.map((lang) => (
             <div
@@ -166,7 +178,7 @@ export default function Home() {
 
       {/* Learn, Experiment, Play Section */}
       <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
           {FEATURES.map(({ to, title, description, cta, icon: Icon, iconStyle, ctaStyle }) => (
             <Link
               key={to}

@@ -19,6 +19,12 @@ function tokenizeLine(line, langKey) {
   } else if (langKey === 'javascript') {
     pattern =
       /(\/\/.*$)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:const|let|var|function|async|await|try|catch|finally|throw|return|for|of|in|if|else|true|false|null|undefined|console|Promise|JSON|document|new|typeof)\b|=>)|(\b\d+(?:\.\d+)?\b)/g;
+  } else if (langKey === 'linux') {
+    pattern =
+      /(#.*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:sudo|apt|apt-get|ls|cd|pwd|mkdir|touch|cat|head|tail|wc|cp|mv|rm|rmdir|grep|find|chmod|chown|stat|file|tree|echo|df|free|ps|top|kill|uname|whoami|id|env|export|which|man|ip|ifconfig|ping|netstat|curl|ssh|traceroute|nslookup|dig|tar)\b)|(\s-[a-zA-Z0-9]+|\s>>|\s>|\|)/g;
+  } else if (langKey === 'windows') {
+    pattern =
+      /(REM\s.*$)|("(?:\\.|[^"\\])*")|(\b(?:DIR|CD|CHDIR|CLS|ECHO|TYPE|MD|MKDIR|RD|RMDIR|COPY|XCOPY|ROBOCOPY|MOVE|REN|RENAME|DEL|ERASE|FINDSTR|FIND|FC|ATTRIB|TREE|WHERE|SET|PATH|VER|SYSTEMINFO|TASKLIST|TASKKILL|CHKDSK|SFC|DISKPART|IPCONFIG|PING|TRACERT|NSLOOKUP|NETSH|NETSTAT|ARP)\b)|(\/[a-zA-Z?]+|-[a-zA-Z]+|>>|>)/gi;
   } else if (langKey === 'c') {
     pattern =
       /(\/\/.*$)|(#include\s*<[^>]+>)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:int|float|double|char|void|return|if|else|for|while|const|struct|FILE|malloc|free|fopen|fprintf|fclose|NULL|printf|strlen|strcmp|sizeof)\b)|(\b\d+(?:\.\d+)?\b)/g;
@@ -55,6 +61,11 @@ function tokenizeLine(line, langKey) {
       else if (match[5]) cls = 'text-sky-300';
       else if (match[6]) cls = 'text-emerald-300';
       else if (match[7]) cls = 'text-amber-300';
+    } else if (langKey === 'linux' || langKey === 'windows') {
+      if (match[1]) cls = 'text-slate-500 italic';
+      else if (match[2]) cls = 'text-emerald-300';
+      else if (match[3]) cls = 'text-sky-300 font-semibold';
+      else if (match[4]) cls = 'text-amber-300';
     } else {
       const hasInclude = langKey === 'c' || langKey === 'cpp';
       if (match[1]) cls = 'text-slate-500 italic';
@@ -85,6 +96,8 @@ export default function CodeBlock({ code, filename = 'example', language = 'code
     const l = language.toLowerCase();
     if (l.includes('python')) return 'python';
     if (l.includes('javascript') || l === 'js') return 'javascript';
+    if (l.includes('linux') || l.includes('bash')) return 'linux';
+    if (l.includes('windows') || l.includes('cmd')) return 'windows';
     if (l.includes('java')) return 'java';
     if (l.includes('c++') || l === 'cpp') return 'cpp';
     if (l === 'c') return 'c';

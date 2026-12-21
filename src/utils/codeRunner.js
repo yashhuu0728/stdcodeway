@@ -1,5 +1,6 @@
-// Lightweight, safe client-side simulator for beginner Python, Java, and C snippets.
-// Runs entirely in the browser without eval() or remote execution.
+// Strict client-side simulator for Python, Java, C, and C++ snippets.
+// Runs validateCodeStrict() first — never auto-corrects typos or silently runs buggy code.
+import { validateCodeStrict } from './strictValidator.js';
 
 function safeEvalArithmetic(expr, vars) {
   let replaced = expr.trim();
@@ -419,6 +420,17 @@ function runCpp(code) {
 
 export function simulateCode(languageId, code) {
   const start = performance.now();
+  const validation = validateCodeStrict(languageId, code);
+  if (!validation.ok) {
+    const elapsedMs = Math.max(1, Math.round(performance.now() - start));
+    return {
+      ok: false,
+      elapsedMs,
+      output: '',
+      error: validation.error,
+    };
+  }
+
   let lines = [];
   if (languageId === 'python') lines = runPython(code);
   else if (languageId === 'java') lines = runJava(code);
@@ -430,6 +442,7 @@ export function simulateCode(languageId, code) {
     return {
       ok: true,
       elapsedMs,
+      error: null,
       output: '(No printable output detected — try using print(), System.out.println(), printf(), or cout <<.)',
     };
   }
@@ -437,6 +450,7 @@ export function simulateCode(languageId, code) {
   return {
     ok: true,
     elapsedMs,
+    error: null,
     output: lines.join('\n'),
   };
 }

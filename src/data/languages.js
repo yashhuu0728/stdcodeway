@@ -5,6 +5,8 @@ import { HTML_TRACK } from './curricula/html.js';
 import { CSS_TRACK } from './curricula/css.js';
 import { CPP_TRACK } from './curricula/cpp.js';
 import { JAVASCRIPT_TRACK } from './curricula/javascript.js';
+import { LINUX_TRACK } from './curricula/linux.js';
+import { WINDOWS_TRACK } from './curricula/windows.js';
 
 export const MODULE_LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
 
@@ -16,6 +18,8 @@ export const LANGUAGES = [
   CSS_TRACK,
   CPP_TRACK,
   JAVASCRIPT_TRACK,
+  LINUX_TRACK,
+  WINDOWS_TRACK,
 ];
 
 export const TOTAL_LESSONS = LANGUAGES.reduce((sum, lang) => sum + lang.lessons.length, 0);

@@ -6,6 +6,7 @@ import AuthModal from './components/AuthModal';
 import Home from './pages/Home';
 import Courses from './pages/Courses';
 import Playground from './pages/Playground';
+import Terminal from './pages/Terminal';
 import Games from './pages/Games';
 import Progress from './pages/Progress';
 import { ThemeProvider } from './context/ThemeContext';
@@ -30,6 +31,7 @@ function AppShell() {
           <Route path="/" element={<Home />} />
           <Route path="/courses" element={<Courses />} />
           <Route path="/playground" element={<Playground />} />
+          <Route path="/terminal" element={<Terminal />} />
           <Route path="/games" element={<Games />} />
           <Route path="/progress" element={<Progress />} />
           <Route path="*" element={<Home />} />

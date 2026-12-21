@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   Check,
   Copy,
   Info,
+  Lightbulb,
   Play,
   RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
   Terminal,
 } from 'lucide-react';
 import CodeBreakdown from '../components/CodeBreakdown';
@@ -15,6 +19,7 @@ import {
   TIER_LABELS,
 } from '../data/playgroundTemplates';
 import { simulateCode } from '../utils/codeRunner';
+import { validateCodeStrict } from '../utils/strictValidator';
 import { useProgress } from '../context/ProgressContext';
 
 const LANG_ORDER = ['html', 'css', 'javascript', 'python', 'java', 'c', 'cpp'];
@@ -54,7 +59,11 @@ function buildJsSandboxDoc(userCode, runId) {
         try {
           ${safeCode}
         } catch (err) {
-          post('error', err && err.message ? err.name + ': ' + err.message : String(err));
+          post('runtime-error', JSON.stringify({
+            name: err && err.name ? err.name : 'RuntimeError',
+            message: err && err.message ? err.message : String(err),
+            stack: err && err.stack ? err.stack : '',
+          }));
         } finally {
           post('done', '');
         }
@@ -62,6 +71,78 @@ function buildJsSandboxDoc(userCode, runId) {
     </script>
   </body>
 </html>`;
+}
+
+function ErrorDiagnosticCard({ error, languageLabel }) {
+  if (!error) return null;
+  const codeLine = error.codeLine ?? '';
+  const colIdx = Math.max(0, (error.column || 1) - 1);
+  const tokLen = Math.max(1, error.token ? error.token.length : 1);
+
+  const beforeTok = codeLine.slice(0, colIdx);
+  const tokSlice = codeLine.slice(colIdx, colIdx + tokLen) || error.token || ' ';
+  const afterTok = codeLine.slice(colIdx + tokSlice.length);
+  const caretPad = ' '.repeat(colIdx);
+  const caretMarks = '^'.repeat(Math.max(1, tokSlice.length));
+
+  return (
+    <div
+      id="playground-error-panel"
+      role="alert"
+      className="rounded-2xl border border-rose-500/40 bg-rose-950/35 p-4 text-left font-sans text-rose-100 sm:p-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300">
+            <ShieldAlert className="h-4 w-4" />
+          </span>
+          <span className="font-display text-sm font-extrabold text-rose-200">
+            Execution Halted — {error.kind || 'SyntaxError'}
+          </span>
+        </div>
+        <span className="rounded-full border border-rose-400/30 bg-rose-500/20 px-2.5 py-0.5 font-mono text-[11px] font-bold text-rose-200">
+          Line {error.line}, Col {error.column} • {languageLabel}
+        </span>
+      </div>
+
+      <p className="mt-3 text-sm font-medium text-white">{error.message}</p>
+
+      {/* Highlighted source line + caret pointer */}
+      <div className="mt-3 overflow-x-auto rounded-xl border border-rose-500/30 bg-[#0A0F1D] p-3 font-mono text-xs leading-relaxed sm:text-sm">
+        <div className="flex">
+          <span className="mr-3 select-none border-r border-slate-700 pr-3 text-rose-400/90">
+            {String(error.line).padStart(2, ' ')}
+          </span>
+          <div className="whitespace-pre text-slate-200">
+            <span>{beforeTok}</span>
+            <mark className="rounded bg-rose-500/40 px-0.5 font-bold text-rose-100 ring-1 ring-rose-400/80">
+              {tokSlice}
+            </mark>
+            <span>{afterTok}</span>
+          </div>
+        </div>
+        <div className="flex">
+          <span className="mr-3 select-none border-r border-transparent pr-3 text-transparent">
+            {String(error.line).padStart(2, ' ')}
+          </span>
+          <span className="whitespace-pre font-bold text-rose-400">
+            {caretPad}
+            {caretMarks}
+          </span>
+        </div>
+      </div>
+
+      {error.hint && (
+        <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100">
+          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+          <p>
+            <strong className="font-bold text-amber-200">How to fix: </strong>
+            {error.hint}
+          </p>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function Playground() {
@@ -103,12 +184,34 @@ export default function Playground() {
   const [runPulse, setRunPulse] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const gutterRef = useRef(null);
+  const textareaRef = useRef(null);
+  const highlightRef = useRef(null);
+
   const { recordPlaygroundRun } = useProgress();
   const template = PLAYGROUND_TEMPLATES[activeLang];
   const activeTier = tierByLang[activeLang] || 'basics';
   const activeTierData = template.tiers[activeTier];
   const codeKey = `${activeLang}:${activeTier}`;
   const code = codeByKey[codeKey] ?? activeTierData.code;
+  const codeLines = useMemo(() => code.replace(/\r\n/g, '\n').split('\n'), [code]);
+
+  // Strict live validation for HTML/CSS preview halting; also provides live error indicator for all languages
+  const liveValidation = useMemo(
+    () => validateCodeStrict(activeLang, code),
+    [activeLang, code]
+  );
+
+  // Active displayed error (explicit run error OR live HTML/CSS error)
+  const displayedError = useMemo(() => {
+    if (template.mode === 'web') {
+      return liveValidation.ok ? null : liveValidation.error;
+    }
+    if (consoleResult && !consoleResult.ok && consoleResult.error) {
+      return consoleResult.error;
+    }
+    return null;
+  }, [template.mode, liveValidation, consoleResult]);
 
   useEffect(() => {
     const onMessage = (event) => {
@@ -116,9 +219,39 @@ export default function Playground() {
       if (!data || data.source !== 'stdcodeway-js') return;
       if (data.runId !== jsSandbox.runId) return;
 
+      if (data.kind === 'runtime-error') {
+        try {
+          const parsed = JSON.parse(data.text);
+          const stackMatch = (parsed.stack || '').match(/about:srcdoc:(\d+):(\d+)/);
+          const line = stackMatch ? Math.max(1, Number(stackMatch[1]) - 19) : 1;
+          const col = stackMatch ? Math.max(1, Number(stackMatch[2])) : 1;
+          const codeLine = codeLines[line - 1] || '';
+          const tok = codeLine.trim().split(/\s+/)[0] || '';
+          setConsoleResult({
+            ok: false,
+            elapsedMs: Math.max(1, Math.round(performance.now() - jsStartRef.current)),
+            output: '',
+            error: {
+              line,
+              column: col,
+              token: tok,
+              codeLine,
+              kind: parsed.name || 'RuntimeError',
+              message: parsed.message,
+              hint: 'Check variable spelling, null/undefined access, and function arguments on this line.',
+            },
+          });
+        } catch {
+          setJsLogs((prev) => [...prev, { kind: 'error', text: data.text }]);
+        }
+        return;
+      }
+
       if (data.kind === 'done') {
         const elapsedMs = Math.max(1, Math.round(performance.now() - jsStartRef.current));
-        setConsoleResult({ ok: true, elapsedMs, output: '' });
+        setConsoleResult((prev) =>
+          prev && !prev.ok ? prev : { ok: true, elapsedMs, output: '', error: null }
+        );
         return;
       }
 
@@ -127,7 +260,17 @@ export default function Playground() {
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [jsSandbox.runId]);
+  }, [jsSandbox.runId, codeLines]);
+
+  const syncScroll = () => {
+    const top = textareaRef.current?.scrollTop || 0;
+    const left = textareaRef.current?.scrollLeft || 0;
+    if (gutterRef.current) gutterRef.current.scrollTop = top;
+    if (highlightRef.current) {
+      highlightRef.current.scrollTop = top;
+      highlightRef.current.scrollLeft = left;
+    }
+  };
 
   const handleLangChange = (langKey) => {
     setActiveLang(langKey);
@@ -145,11 +288,28 @@ export default function Playground() {
   };
 
   const handleRun = () => {
-    recordPlaygroundRun(template.label);
     setRunPulse(true);
     setTimeout(() => setRunPulse(false), 350);
 
-    if (template.mode === 'simulator') {
+    // Strictly validate BEFORE executing or recording a successful run
+    const validation = validateCodeStrict(activeLang, code);
+    if (!validation.ok) {
+      setJsLogs([]);
+      setJsSandbox({ runId: 0, srcDoc: '' });
+      setConsoleResult({
+        ok: false,
+        elapsedMs: 1,
+        output: '',
+        error: validation.error,
+      });
+      return;
+    }
+
+    recordPlaygroundRun(template.label);
+
+    if (template.mode === 'web') {
+      setConsoleResult({ ok: true, elapsedMs: 1, output: '', error: null });
+    } else if (template.mode === 'simulator') {
       const result = simulateCode(activeLang, code);
       setConsoleResult(result);
     } else if (template.mode === 'js-live') {
@@ -172,6 +332,7 @@ export default function Playground() {
     setLoadedLessonTitle('');
     setConsoleResult(null);
     setJsLogs([]);
+    setJsSandbox({ runId: 0, srcDoc: '' });
   };
 
   const handleCopy = async () => {
@@ -185,21 +346,21 @@ export default function Playground() {
   };
 
   const previewDoc = useMemo(() => {
-    if (template.mode !== 'web') return '';
+    if (template.mode !== 'web' || !liveValidation.ok) return '';
     if (activeLang === 'html') {
       const css = activeTierData.companionCss || template.companionCss || '';
       return `<!doctype html><html><head><style>${css}</style></head><body>${code}</body></html>`;
     }
     const html = activeTierData.companionHtml || template.companionHtml || '';
     return `<!doctype html><html><head><style>${code}</style></head><body>${html}</body></html>`;
-  }, [activeLang, activeTierData, code, template]);
+  }, [activeLang, activeTierData, code, template, liveValidation.ok]);
 
   const modeLabel =
     template.mode === 'web'
-      ? 'Live Sandboxed Browser Preview'
+      ? 'Strict Validation + Live Preview'
       : template.mode === 'js-live'
-        ? 'Live Sandboxed JS Console'
-        : 'Safe Client-Side Simulator';
+        ? 'Strict Validation + Live JS Sandbox'
+        : 'Strict Validator + Safe Simulator';
 
   const outputHeading =
     template.mode === 'web'
@@ -209,6 +370,7 @@ export default function Playground() {
         : 'Simulated Console Output';
 
   const breakdownItems = activeTierData.breakdown || [];
+  const errorLineNum = displayedError?.line || null;
 
   return (
     <div className="animate-fade-up mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
@@ -218,8 +380,8 @@ export default function Playground() {
             Code Playground
           </h1>
           <p className="mt-2 text-base text-slate-600 dark:text-slate-400">
-            Explore Basics, Intermediate, and Mini-Project templates in 7 languages with an
-            interactive Code Breakdown right beside the editor.
+            Explore Basics, Intermediate, and Mini-Project templates in 7 languages with strict
+            line-by-line syntax &amp; typo validation — zero silent auto-corrections.
           </p>
         </div>
 
@@ -287,7 +449,7 @@ export default function Playground() {
             }`}
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            {template.mode === 'web' ? 'Refresh Preview' : 'Run Code'}
+            {template.mode === 'web' ? 'Validate & Preview' : 'Run Code'}
           </button>
         </div>
       </div>
@@ -332,7 +494,7 @@ export default function Playground() {
         </p>
       </div>
 
-      {/* Top Row: Editor BESIDE Interactive Code Breakdown */}
+      {/* Top Row: Line-Numbered Editor with Error Highlight BESIDE Code Breakdown */}
       <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Editor Pane */}
         <div className="overflow-hidden rounded-3xl border border-slate-800 bg-[#0F172A] shadow-lg lg:col-span-7">
@@ -348,20 +510,90 @@ export default function Playground() {
                 {TIER_LABELS[activeTier]}
               </span>
             </div>
-            <span className="text-[11px] font-medium text-slate-500">Editable</span>
+
+            {liveValidation.ok ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                <ShieldCheck className="h-3 w-3" />
+                Syntax OK
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300">
+                <AlertTriangle className="h-3 w-3" />
+                Error L{liveValidation.error.line}
+              </span>
+            )}
           </div>
-          <textarea
-            aria-label={`${template.label} code editor`}
-            value={code}
-            onChange={(e) =>
-              setCodeByKey((prev) => ({
-                ...prev,
-                [codeKey]: e.target.value,
-              }))
-            }
-            spellCheck={false}
-            className="code-input custom-scroll h-[372px] w-full resize-none bg-transparent p-5 text-sm leading-relaxed text-slate-100 focus:outline-none"
-          />
+
+          <div className="relative flex h-[372px] bg-[#0F172A]">
+            {/* Line Number Gutter */}
+            <div
+              ref={gutterRef}
+              aria-hidden="true"
+              className="w-11 shrink-0 select-none overflow-hidden border-r border-slate-800 bg-slate-950/60 py-5 text-right font-mono text-sm leading-relaxed text-slate-600"
+            >
+              {codeLines.map((_, idx) => {
+                const lineNum = idx + 1;
+                const isErr = errorLineNum === lineNum;
+                return (
+                  <div
+                    key={lineNum}
+                    className={`h-[1.625em] pr-2.5 ${
+                      isErr
+                        ? 'bg-rose-500/25 font-bold text-rose-300'
+                        : ''
+                    }`}
+                  >
+                    {lineNum}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Editor Wrapper with Synchronized Offending Line Highlight */}
+            <div className="relative flex-1 overflow-hidden">
+              <div
+                ref={highlightRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 overflow-hidden py-5 font-mono text-sm leading-relaxed"
+              >
+                {codeLines.map((_, idx) => {
+                  const lineNum = idx + 1;
+                  const isErr = errorLineNum === lineNum;
+                  return (
+                    <div
+                      key={lineNum}
+                      className={`h-[1.625em] w-full ${
+                        isErr
+                          ? 'border-l-2 border-rose-400 bg-rose-500/18'
+                          : ''
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              <textarea
+                ref={textareaRef}
+                id="playground-code-editor"
+                aria-label={`${template.label} code editor`}
+                value={code}
+                wrap="off"
+                onScroll={syncScroll}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCodeByKey((prev) => ({
+                    ...prev,
+                    [codeKey]: val,
+                  }));
+                  if (consoleResult && !consoleResult.ok) {
+                    setConsoleResult(null);
+                  }
+                }}
+                spellCheck={false}
+                className="code-input custom-scroll relative z-10 h-full w-full resize-none overflow-auto bg-transparent px-4 py-5 text-sm leading-relaxed text-slate-100 focus:outline-none"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Interactive Code Breakdown Panel */}
@@ -384,29 +616,43 @@ export default function Playground() {
       <div className="mt-5 overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/90">
           <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
-            <Terminal className="h-4 w-4 text-emerald-500" />
+            <Terminal
+              className={`h-4 w-4 ${displayedError ? 'text-rose-500' : 'text-emerald-500'}`}
+            />
             {outputHeading}
           </span>
-          {consoleResult && template.mode !== 'web' && (
+          {displayedError ? (
+            <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+              Halted on Line {displayedError.line}
+            </span>
+          ) : consoleResult && template.mode !== 'web' ? (
             <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
               Ran in {consoleResult.elapsedMs}ms
             </span>
-          )}
+          ) : null}
         </div>
 
         {template.mode === 'web' ? (
-          <iframe
-            title={`${template.label} live preview`}
-            srcDoc={previewDoc}
-            sandbox="allow-scripts"
-            className="h-[300px] w-full border-0 bg-white"
-          />
+          displayedError ? (
+            <div className="bg-[#0B1120] p-5">
+              <ErrorDiagnosticCard error={displayedError} languageLabel={template.label} />
+            </div>
+          ) : (
+            <iframe
+              title={`${template.label} live preview`}
+              srcDoc={previewDoc}
+              sandbox="allow-scripts"
+              className="h-[300px] w-full border-0 bg-white"
+            />
+          )
         ) : template.mode === 'js-live' ? (
-          <div className="custom-scroll h-[240px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed">
-            {jsSandbox.runId === 0 ? (
+          <div className="custom-scroll min-h-[240px] max-h-[340px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed">
+            {displayedError ? (
+              <ErrorDiagnosticCard error={displayedError} languageLabel={template.label} />
+            ) : jsSandbox.runId === 0 ? (
               <p className="text-slate-500">
-                Press <strong className="text-emerald-400">Run Code</strong> to execute your
-                JavaScript live in a sandboxed browser console.
+                Press <strong className="text-emerald-400">Run Code</strong> to validate strictly
+                and execute your JavaScript live in a sandboxed browser console.
               </p>
             ) : jsLogs.length === 0 && consoleResult ? (
               <p className="text-slate-400">
@@ -432,7 +678,7 @@ export default function Playground() {
                 ))}
               </div>
             )}
-            {jsSandbox.runId > 0 && (
+            {jsSandbox.runId > 0 && !displayedError && (
               <iframe
                 key={jsSandbox.runId}
                 title="JavaScript execution sandbox"
@@ -443,13 +689,15 @@ export default function Playground() {
             )}
           </div>
         ) : (
-          <div className="custom-scroll h-[240px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed text-emerald-300">
-            {consoleResult ? (
+          <div className="custom-scroll min-h-[240px] max-h-[340px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed text-emerald-300">
+            {displayedError ? (
+              <ErrorDiagnosticCard error={displayedError} languageLabel={template.label} />
+            ) : consoleResult ? (
               <pre className="whitespace-pre-wrap">{consoleResult.output}</pre>
             ) : (
               <p className="text-slate-500">
-                Press <strong className="text-emerald-400">Run Code</strong> to see simulated
-                output here and earn playground XP.
+                Press <strong className="text-emerald-400">Run Code</strong> to validate strictly
+                and see simulated output here.
               </p>
             )}
           </div>

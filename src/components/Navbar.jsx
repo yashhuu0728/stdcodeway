@@ -8,7 +8,7 @@ import {
   LogIn,
   LogOut,
   Menu,
-  Terminal,
+  SquareTerminal,
   Trophy,
   X,
   Zap,
@@ -20,7 +20,8 @@ import { useAuth } from '../context/AuthContext';
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/courses', label: 'Courses', icon: BookOpen },
-  { to: '/playground', label: 'Playground', icon: Terminal },
+  { to: '/playground', label: 'Playground', icon: Code2 },
+  { to: '/terminal', label: 'Terminal', icon: SquareTerminal },
   { to: '/games', label: 'Games', icon: Gamepad2 },
   { to: '/progress', label: 'Progress', icon: Trophy },
 ];
@@ -44,7 +45,7 @@ export default function Navbar() {
   const { user, openAuthModal, signOutUser } = useAuth();
 
   const linkClass = ({ isActive }) =>
-    `inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200 ${
+    `inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 lg:px-3 ${
       isActive
         ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25 dark:bg-blue-500'
         : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white'

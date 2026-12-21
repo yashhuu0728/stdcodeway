@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   Award,
   Bug,
@@ -23,7 +23,12 @@ import FlexboxFrogGame from '../components/games/FlexboxFrogGame';
 import LogicVisualizerGame from '../components/games/LogicVisualizerGame';
 import OutputPredictorGame from '../components/games/OutputPredictorGame';
 import XpPopLayer from '../components/games/XpPopLayer';
-import { BUG_CHALLENGES, MATCH_PAIRS, QUIZ_QUESTIONS } from '../data/gamesData';
+import { BUG_CHALLENGES, MATCH_PAIRS } from '../data/gamesData';
+import {
+  drawQuizQuestions,
+  getQuizBankStats,
+  QUIZ_COURSE_IDS,
+} from '../data/quizBank';
 import { useProgress } from '../context/ProgressContext';
 import { playArcadeSound } from '../utils/arcadeSound';
 
@@ -38,7 +43,23 @@ function readInitialSound() {
   }
 }
 
+const QUIZ_FILTER_LABELS = {
+  all: 'All (540)',
+  java: 'Java',
+  python: 'Python',
+  c: 'C',
+  cpp: 'C++',
+  html: 'HTML',
+  css: 'CSS',
+  javascript: 'JS',
+  linux: 'Linux',
+  windows: 'Windows',
+};
+
 function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) {
+  const [courseFilter, setCourseFilter] = useState('all');
+  const [questions, setQuestions] = useState(() => drawQuizQuestions('all', 8));
+  const [bankStats, setBankStats] = useState(() => getQuizBankStats('all'));
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState(null);
   const [score, setScore] = useState(0);
@@ -46,8 +67,21 @@ function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) 
   const [shakeCount, setShakeCount] = useState(0);
   const [done, setDone] = useState(false);
 
-  const questions = useMemo(() => QUIZ_QUESTIONS.slice(0, 6), []);
   const current = questions[index];
+
+  const startFreshRound = (nextFilter = courseFilter) => {
+    const prevIds = questions.map((q) => q.id).filter(Boolean);
+    const nextQs = drawQuizQuestions(nextFilter, 8, prevIds);
+    setCourseFilter(nextFilter);
+    setQuestions(nextQs);
+    setBankStats(getQuizBankStats(nextFilter));
+    setIndex(0);
+    setSelected(null);
+    setScore(0);
+    setStreak(0);
+    setDone(false);
+    onComboChange?.(0);
+  };
 
   const handleAnswer = (optIdx) => {
     if (selected !== null) return;
@@ -78,7 +112,7 @@ function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) 
       setDone(true);
       const xpEarned = Math.max(20, Math.round(score * 0.6));
       onFinish('quiz', 'Code Quiz Blitz', score, xpEarned);
-      if (score >= 80) {
+      if (score >= 100) {
         playArcadeSound('win', soundEnabled);
         onWin?.();
       }
@@ -90,12 +124,7 @@ function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) 
   };
 
   const handleRestart = () => {
-    setIndex(0);
-    setSelected(null);
-    setScore(0);
-    setStreak(0);
-    setDone(false);
-    onComboChange?.(0);
+    startFreshRound(courseFilter);
   };
 
   if (done) {
@@ -112,15 +141,16 @@ function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) 
           <strong className="text-emerald-600 dark:text-emerald-400">
             +{Math.max(20, Math.round(score * 0.6))} XP
           </strong>
-          .
+          . ({bankStats.seenCount}/{bankStats.total} unique questions seen)
         </p>
         <button
+          id="quiz-play-again-btn"
           type="button"
           onClick={handleRestart}
           className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-5 py-3 text-sm font-bold text-white transition-transform hover:-translate-y-0.5 hover:bg-blue-700"
         >
           <RotateCcw className="h-4 w-4" />
-          Play Again
+          Play Again (Fresh Questions)
         </button>
       </div>
     );
@@ -131,9 +161,30 @@ function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) 
       key={shakeCount}
       className={shakeCount > 0 && selected !== null && selected !== current.answer ? 'animate-shake-soft' : ''}
     >
+      {/* Course Filter Pills */}
+      <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter quiz course">
+        {['all', ...QUIZ_COURSE_IDS].map((id) => {
+          const active = courseFilter === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => startFreshRound(id)}
+              className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                active
+                  ? 'bg-blue-600 text-white dark:bg-blue-500'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+              }`}
+            >
+              {QUIZ_FILTER_LABELS[id] || id}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
         <span className="rounded-full bg-blue-500/10 px-3 py-1 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
-          Question {index + 1} / {questions.length} • {current.language}
+          Question {index + 1} / {questions.length} • {current.language} • Bank {bankStats.seenCount}/{bankStats.total}
         </span>
         <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300">
           <span>Score: {score}</span>
@@ -166,7 +217,7 @@ function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) 
           }
           return (
             <button
-              key={opt}
+              key={`${opt}-${idx}`}
               type="button"
               onClick={() => handleAnswer(idx)}
               className={`flex items-center justify-between rounded-2xl border p-4 text-left text-sm font-semibold transition-all duration-200 ${style}`}
