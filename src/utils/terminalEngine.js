@@ -1,5 +1,121 @@
 // Dual virtual filesystem + authentic Bash (Linux) and CMD (Windows) command simulators.
 // All execution is 100% client-side and safe.
+import { simulateCode } from './codeRunner.js';
+import { validateCodeStrict } from './strictValidator.js';
+
+const LINUX_BLOCKED_RUNTIMES = new Set([
+  'gcc', 'g++', 'clang', 'cc', 'javac', 'java', 'python', 'python3',
+  'pip', 'pip3', 'node', 'npm', 'npx', 'deno', 'bun', 'go', 'rustc',
+  'cargo', 'php', 'ruby', 'perl',
+]);
+
+function resolveSimIp(host) {
+  const clean = host.toLowerCase();
+  const known = {
+    localhost: '127.0.0.1',
+    '127.0.0.1': '127.0.0.1',
+    'stdcodeway.vercel.app': '76.76.21.21',
+    'google.com': '142.250.190.46',
+    'www.google.com': '142.250.190.46',
+    'github.com': '140.82.121.3',
+    'example.com': '93.184.216.34',
+    '8.8.8.8': '8.8.8.8',
+    '1.1.1.1': '1.1.1.1',
+  };
+  if (known[clean]) return known[clean];
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) return clean;
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+  return `93.${(hash % 200) + 20}.${((hash >> 8) % 220) + 10}.${((hash >> 16) % 240) + 2}`;
+}
+
+function parsePingArgs(args, os) {
+  let count = 4;
+  let continuous = false;
+  let host = '';
+  const countFlag = os === 'windows' ? '-n' : '-c';
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const low = a.toLowerCase();
+    if (low === countFlag) {
+      const val = parseInt(args[i + 1], 10);
+      if (!Number.isNaN(val)) count = Math.min(8, Math.max(1, val));
+      i++;
+      continue;
+    }
+    if (low.startsWith(countFlag) && /^\d+$/.test(low.slice(2))) {
+      count = Math.min(8, Math.max(1, parseInt(low.slice(2), 10)));
+      continue;
+    }
+    if (low.startsWith('--count=')) {
+      const val = parseInt(low.slice(8), 10);
+      if (!Number.isNaN(val)) count = Math.min(8, Math.max(1, val));
+      continue;
+    }
+    if (low === '--count') {
+      const val = parseInt(args[i + 1], 10);
+      if (!Number.isNaN(val)) count = Math.min(8, Math.max(1, val));
+      i++;
+      continue;
+    }
+    if (os === 'windows' && low === '-t') {
+      continuous = true;
+      continue;
+    }
+    if ((low === '-4' || low === '-6' || low === '-a') && args.length > 1) {
+      continue;
+    }
+    if (!a.startsWith('-') && !host) {
+      host = a.replace(/^https?:\/\//i, '').split('/')[0].trim();
+    }
+  }
+  return { count, continuous, host };
+}
+
+function parseHeadTailArgs(args) {
+  let count = 10;
+  const files = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-n') {
+      const val = parseInt(args[i + 1], 10);
+      if (!Number.isNaN(val)) count = Math.max(1, val);
+      i++;
+      continue;
+    }
+    if (/^-n\d+$/.test(a)) {
+      count = Math.max(1, parseInt(a.slice(2), 10));
+      continue;
+    }
+    if (/^-\d+$/.test(a)) {
+      count = Math.max(1, parseInt(a.slice(1), 10));
+      continue;
+    }
+    if (a.startsWith('--lines=')) {
+      const val = parseInt(a.slice(8), 10);
+      if (!Number.isNaN(val)) count = Math.max(1, val);
+      continue;
+    }
+    if (!a.startsWith('-')) files.push(a);
+  }
+  return { count, fileArg: files[0] || null };
+}
+
+function checkLinuxRuntimeBlock(cmd, wrapOutput) {
+  const low = cmd.toLowerCase();
+  if (LINUX_BLOCKED_RUNTIMES.has(low)) {
+    return wrapOutput(
+      '',
+      `Linux (Bash) mode is strictly for Linux-native OS commands.\n"${cmd}" is a programming runtime/compiler and is only available in the Windows (CMD) tab.`,
+      false,
+      {
+        redirectOs: 'windows',
+        redirectHint: 'Switch to the Windows (CMD) tab for pre-loaded C, C++, Java (JDK), Python, Node.js, HTML & CSS runtimes.',
+      }
+    );
+  }
+  return null;
+}
 
 function cloneNode(node) {
   if (node.type === 'file') return { ...node };
@@ -229,17 +345,47 @@ export function createInitialWindowsFs() {
                 type: 'dir',
                 attrs: 'D',
                 children: {
+                  'main.c': {
+                    type: 'file',
+                    attrs: 'A',
+                    size: 118,
+                    content: '#include <stdio.h>\r\nint main() {\r\n  printf("Hello from Windows C (GCC)!\\n");\r\n  return 0;\r\n}',
+                  },
+                  'main.cpp': {
+                    type: 'file',
+                    attrs: 'A',
+                    size: 132,
+                    content: '#include <iostream>\r\nusing namespace std;\r\nint main() {\r\n  cout << "Hello from Windows C++ (G++)!" << endl;\r\n  return 0;\r\n}',
+                  },
+                  'Main.java': {
+                    type: 'file',
+                    attrs: 'A',
+                    size: 146,
+                    content: 'public class Main {\r\n  public static void main(String[] args) {\r\n    System.out.println("Hello from Windows Java (JDK 21)!");\r\n  }\r\n}',
+                  },
                   'hello.py': {
                     type: 'file',
                     attrs: 'A',
                     size: 82,
                     content: 'print("Hello from Windows CMD!")\r\nprint("Python version: 3.12")',
                   },
+                  'app.js': {
+                    type: 'file',
+                    attrs: 'A',
+                    size: 88,
+                    content: 'console.log("Hello from Node.js v22 on Windows CMD!");\nconsole.log("2 + 3 =", 2 + 3);',
+                  },
                   'index.html': {
                     type: 'file',
                     attrs: 'A',
                     size: 112,
                     content: '<!doctype html>\r\n<html>\r\n<body>\r\n  <h1>Hello stdcodeway</h1>\r\n</body>\r\n</html>',
+                  },
+                  'styles.css': {
+                    type: 'file',
+                    attrs: 'A',
+                    size: 74,
+                    content: 'body {\r\n  color: #1e293b;\r\n  background-color: #f8fafc;\r\n}',
                   },
                   'build.bat': {
                     type: 'file',
@@ -285,10 +431,11 @@ export function createInitialTerminalState(os) {
         COMPUTERNAME: 'STDCODEWAY-PC',
         USERPROFILE: 'C:\\Users\\Student',
         OS: 'Windows_NT',
-        PATH: 'C:\\Windows\\System32;C:\\Windows;C:\\Users\\Student\\Projects',
+        PATH: 'C:\\Windows\\System32;C:\\Windows;C:\\MinGW\\bin;C:\\Java\\jdk-21\\bin;C:\\Python312;C:\\Program Files\\nodejs',
         PROMPT: '$P$G',
       },
-      installedPackages: [],
+      installedPackages: ['numpy', 'pandas', 'requests', 'flask', 'pytest', 'pillow'],
+      npmPackages: ['express', 'react', 'vite', 'axios', 'lodash', 'dotenv'],
       history: [],
     };
   }
@@ -304,7 +451,7 @@ export function createInitialTerminalState(os) {
       PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
       LANG: 'en_US.UTF-8',
     },
-    installedPackages: ['curl', 'git', 'nano', 'python3', 'vim', 'net-tools'],
+    installedPackages: ['curl', 'git', 'nano', 'vim', 'net-tools', 'openssh-client'],
     history: [],
   };
 }
@@ -610,11 +757,14 @@ function executeLinuxSingle(rawLine, state, stdin = null) {
     };
   };
 
+  const blocked = checkLinuxRuntimeBlock(cmd, wrapOutput);
+  if (blocked) return blocked;
+
   switch (cmd) {
     case 'help':
       return wrapOutput(
         [
-          'stdcodeway Linux Bash Simulator — Supported Commands:',
+          'stdcodeway Linux Bash Simulator — Linux-Native OS Commands ONLY:',
           '  Navigation : pwd, ls [-la|-lh|-R], cd, tree, find',
           '  Files      : mkdir [-p], touch, cat [-n], cp [-r], mv, rm [-rf], rmdir, echo (> / >>)',
           '  Text       : grep [-i|-n|-r], head [-n], tail [-n], wc [-l|-w|-c]',
@@ -623,6 +773,7 @@ function executeLinuxSingle(rawLine, state, stdin = null) {
           '  Packages   : apt [update|upgrade|install|remove|search|list], sudo',
           '  Networking : ip [addr|route|link], ifconfig, ping [-c], netstat [-tuln], curl [-I], ssh, traceroute, nslookup, dig',
           '  Other      : tar, clear, exit',
+          '  Note       : Programming runtimes (C, C++, Java, Python, Node.js, HTML/CSS) live in the Windows (CMD) tab.',
         ].join('\n')
       );
 
@@ -827,10 +978,7 @@ function executeLinuxSingle(rawLine, state, stdin = null) {
 
     case 'head':
     case 'tail': {
-      let n = 10;
-      const nIdx = args.indexOf('-n');
-      if (nIdx !== -1 && args[nIdx + 1]) n = Math.max(1, parseInt(args[nIdx + 1], 10) || 10);
-      const fileArg = positional.find((p) => !/^\d+$/.test(p) || args[nIdx + 1] !== p);
+      const { count: n, fileArg } = parseHeadTailArgs(args);
       let text = stdin;
       if (fileArg) {
         const abs = normalizeLinuxPath(nextCwd, fileArg);
@@ -1220,16 +1368,14 @@ function executeLinuxSingle(rawLine, state, stdin = null) {
       );
 
     case 'ping': {
-      let count = 4;
-      const cIdx = args.indexOf('-c');
-      if (cIdx !== -1 && args[cIdx + 1]) count = Math.min(8, Math.max(1, parseInt(args[cIdx + 1], 10) || 4));
-      const host = positional.find((p) => args[cIdx + 1] !== p) || '';
+      const { count, host } = parsePingArgs(args, 'linux');
       if (!host) return wrapOutput('', 'ping: usage error: Destination address required', false);
-      const lines = [`PING ${host} (93.184.216.34) 56(84) bytes of data.`];
+      const ip = resolveSimIp(host);
+      const lines = [`PING ${host} (${ip}) 56(84) bytes of data.`];
       for (let i = 1; i <= count; i++) {
-        lines.push(`64 bytes from ${host} (93.184.216.34): icmp_seq=${i} ttl=56 time=${(11.4 + i * 0.6).toFixed(1)} ms`);
+        lines.push(`64 bytes from ${host} (${ip}): icmp_seq=${i} ttl=56 time=${(11.4 + i * 0.6).toFixed(1)} ms`);
       }
-      lines.push(`\n--- ${host} ping statistics ---\n${count} packets transmitted, ${count} received, 0% packet loss`);
+      lines.push(`\n--- ${host} ping statistics ---\n${count} packets transmitted, ${count} received, 0% packet loss, time ${count * 1000}ms`);
       return wrapOutput(lines.join('\n'));
     }
 
@@ -1395,11 +1541,12 @@ function executeWindowsCommand(rawLine, state) {
     case 'help':
       return wrapOutput(
         [
-          'stdcodeway Windows CMD Simulator — Supported Commands:',
+          'stdcodeway Windows CMD Simulator — Supported Commands & Runtimes:',
           '  Internal   : DIR, CD/CHDIR, CLS, ECHO, TYPE, MD/MKDIR, RD/RMDIR, COPY, MOVE, REN, DEL/ERASE, SET, PATH, VER, DATE, TIME',
           '  External   : XCOPY, ROBOCOPY, FINDSTR, FIND, FC, ATTRIB, TREE, WHERE',
           '  System     : WHOAMI, HOSTNAME, SYSTEMINFO, TASKLIST, TASKKILL, CHKDSK, SFC, DISKPART, SHUTDOWN, DOSKEY',
-          '  Networking : IPCONFIG [/ALL|/FLUSHDNS|/RELEASE|/RENEW], PING [-n], TRACERT, NSLOOKUP, NETSH, NETSTAT [-ano], ARP [-a]',
+          '  Networking : IPCONFIG [/ALL|/FLUSHDNS|/RELEASE|/RENEW], PING [-n|-t], TRACERT, NSLOOKUP, NETSH, NETSTAT [-ano], ARP [-a]',
+          '  Runtimes   : gcc (C), g++ (C++), javac/java (JDK 21), python/pip (3.12), node/npm/npx (v22), start index.html',
         ].join('\n')
       );
 
@@ -1767,39 +1914,42 @@ function executeWindowsCommand(rawLine, state) {
     }
 
     case 'ping': {
-      let count = 4;
-      const nIdx = args.findIndex((a) => a.toLowerCase() === '-n');
-      if (nIdx !== -1 && args[nIdx + 1]) count = Math.min(8, Math.max(1, parseInt(args[nIdx + 1], 10) || 4));
-      const host = positional.find((p) => args[nIdx + 1] !== p) || '';
+      const { count, continuous, host } = parsePingArgs(args, 'windows');
       if (!host) return wrapOutput('', 'IP address must be specified. Usage: ping google.com', false);
-      const lines = [`Pinging ${host} [93.184.216.34] with 32 bytes of data:`];
+      const ip = resolveSimIp(host);
+      const lines = [`Pinging ${host} [${ip}] with 32 bytes of data:`];
       for (let i = 1; i <= count; i++) {
-        lines.push(`Reply from 93.184.216.34: bytes=32 time=${11 + i}ms TTL=56`);
+        lines.push(`Reply from ${ip}: bytes=32 time=${11 + i}ms TTL=56`);
       }
-      lines.push(`\nPing statistics for 93.184.216.34:\n    Packets: Sent = ${count}, Received = ${count}, Lost = 0 (0% loss)`);
+      if (continuous) {
+        lines.push('(Continuous ping -t preview capped at 4 replies in browser sandbox)');
+      }
+      lines.push(`\nPing statistics for ${ip}:\n    Packets: Sent = ${count}, Received = ${count}, Lost = 0 (0% loss)`);
       return wrapOutput(lines.join('\n'));
     }
 
     case 'tracert': {
-      const host = positional[0];
+      const host = positional.find((p) => !p.startsWith('-'))?.replace(/^https?:\/\//i, '').split('/')[0];
       if (!host) return wrapOutput('', 'Usage: tracert target_name', false);
+      const ip = resolveSimIp(host);
       return wrapOutput(
         [
-          `Tracing route to ${host} [93.184.216.34]`,
+          `Tracing route to ${host} [${ip}]`,
           'over a maximum of 30 hops:',
           '  1     2 ms     1 ms     1 ms  192.168.1.1',
           '  2     7 ms     8 ms     7 ms  10.14.0.1',
-          `  3    14 ms    13 ms    14 ms  ${host} [93.184.216.34]`,
+          `  3    14 ms    13 ms    14 ms  ${host} [${ip}]`,
           'Trace complete.',
         ].join('\n')
       );
     }
 
     case 'nslookup': {
-      const host = positional[0];
+      const host = positional.find((p) => !p.startsWith('-'))?.replace(/^https?:\/\//i, '').split('/')[0];
       if (!host) return wrapOutput('', 'Usage: nslookup hostname', false);
+      const ip = resolveSimIp(host);
       return wrapOutput(
-        `Server:  dns.google\nAddress:  8.8.8.8\n\nNon-authoritative answer:\nName:    ${host}\nAddress:  93.184.216.34`
+        `Server:  dns.google\nAddress:  8.8.8.8\n\nNon-authoritative answer:\nName:    ${host}\nAddress:  ${ip}`
       );
     }
 
@@ -1851,6 +2001,177 @@ function executeWindowsCommand(rawLine, state) {
     case 'doskey':
       return wrapOutput(state.history.join('\n') || '(empty history)');
 
+    // ---- Pre-loaded Windows Programming Runtimes ----
+    case 'gcc':
+    case 'g++': {
+      const langId = cmd === 'g++' ? 'cpp' : 'c';
+      const ver = cmd === 'g++' ? 'g++ (MinGW-w64) 14.2.0' : 'gcc (MinGW-w64) 14.2.0';
+      if (args.includes('--version') || args.includes('-v') || args.includes('-V')) {
+        return wrapOutput(`${ver}\nStandard libraries pre-loaded: stdio.h, stdlib.h, string.h, math.h, iostream, vector, algorithm`);
+      }
+      const src = args.find((a) => /\.(c|cpp|cc)$/i.test(a));
+      if (!src) {
+        return wrapOutput(`${ver}\nTip: Run \`${cmd} Projects\\${langId === 'cpp' ? 'main.cpp' : 'main.c'} -o main.exe\` or use the ${langId === 'cpp' ? 'C++' : 'C'} runtime tab above.`);
+      }
+      const abs = normalizeWindowsPath(nextCwd, src);
+      const node = getNode(nextFs, abs, 'windows');
+      if (!node || node.type !== 'file') {
+        return wrapOutput('', `${cmd}: error: ${src}: No such file or directory`, false);
+      }
+      const check = validateCodeStrict(langId, node.content || '');
+      if (!check.ok) {
+        return wrapOutput('', `${src}:${check.error.line}:${check.error.column}: error [${check.error.kind}]: ${check.error.message}\nHint: ${check.error.hint}`, false);
+      }
+      const oIdx = args.indexOf('-o');
+      const outName = oIdx !== -1 && args[oIdx + 1] ? args[oIdx + 1] : 'a.exe';
+      const outAbs = normalizeWindowsPath(nextCwd, outName);
+      const { parent, name } = getParentAndName(nextFs, outAbs, 'windows');
+      if (parent && parent.type === 'dir') {
+        parent.children[name] = { type: 'file', attrs: 'A', size: 16384, content: `[compiled-${langId}]`, compiledLang: langId, sourceCode: node.content };
+      }
+      return wrapOutput(`Compiled ${src} -> ${outName} with 0 errors. Run \`${outName}\` to execute.`);
+    }
+
+    case 'javac': {
+      if (args.includes('-version') || args.includes('--version')) {
+        return wrapOutput('javac 21.0.5 (Eclipse Temurin JDK)');
+      }
+      const src = args.find((a) => /\.java$/i.test(a));
+      if (!src) return wrapOutput('javac 21.0.5 — Usage: javac Projects\\Main.java (or switch to the Java runtime tab above).');
+      const abs = normalizeWindowsPath(nextCwd, src);
+      const node = getNode(nextFs, abs, 'windows');
+      if (!node || node.type !== 'file') return wrapOutput('', `error: file not found: ${src}`, false);
+      const check = validateCodeStrict('java', node.content || '');
+      if (!check.ok) {
+        return wrapOutput('', `${src}:${check.error.line}: error [${check.error.kind}]: ${check.error.message}\nHint: ${check.error.hint}`, false);
+      }
+      return wrapOutput(`Compiled ${src} -> ${src.replace(/\.java$/i, '.class')} successfully (JDK 21).`);
+    }
+
+    case 'java': {
+      if (args.includes('-version') || args.includes('--version')) {
+        return wrapOutput('openjdk version "21.0.5" 2026-10-15\nOpenJDK Runtime Environment (build 21.0.5+11)');
+      }
+      const target = args.find((a) => !a.startsWith('-'));
+      if (!target) return wrapOutput('Java JDK 21 ready — Run `java Projects\\Main.java` or switch to the Java (JDK) runtime tab above.');
+      const candidate = /\.java$/i.test(target) ? target : `${target}.java`;
+      const abs = normalizeWindowsPath(nextCwd, candidate);
+      const projAbs = normalizeWindowsPath('C:\\Users\\Student\\Projects', candidate);
+      const node = getNode(nextFs, abs, 'windows') || getNode(nextFs, projAbs, 'windows');
+      if (!node || node.type !== 'file') {
+        return wrapOutput('', `Error: Could not find or load main class ${target}`, false);
+      }
+      const res = simulateCode('java', node.content || '');
+      if (!res.ok) return wrapOutput('', `${res.error.kind} (Line ${res.error.line}): ${res.error.message}`, false);
+      return wrapOutput(res.output);
+    }
+
+    case 'python':
+    case 'python3': {
+      if (args.includes('--version') || args.includes('-V')) {
+        return wrapOutput('Python 3.12.7 (with numpy, pandas, requests, flask, pytest pre-loaded)');
+      }
+      const cIdx = args.indexOf('-c');
+      if (cIdx !== -1 && args[cIdx + 1]) {
+        const res = simulateCode('python', args[cIdx + 1]);
+        if (!res.ok) return wrapOutput('', `${res.error.kind} (Line ${res.error.line}): ${res.error.message}\nHint: ${res.error.hint}`, false);
+        return wrapOutput(res.output);
+      }
+      const fileArg = args.find((a) => !a.startsWith('-'));
+      if (!fileArg) return wrapOutput('Python 3.12.7 ready — Run `python Projects\\hello.py`, `python -c "print(2+3)"`, or use the Python tab above.');
+      const abs = normalizeWindowsPath(nextCwd, fileArg);
+      const node = getNode(nextFs, abs, 'windows');
+      if (!node || node.type !== 'file') return wrapOutput('', `python: can't open file '${fileArg}': [Errno 2] No such file or directory`, false);
+      const res = simulateCode('python', node.content || '');
+      if (!res.ok) return wrapOutput('', `${res.error.kind} (Line ${res.error.line}): ${res.error.message}\nHint: ${res.error.hint}`, false);
+      return wrapOutput(res.output);
+    }
+
+    case 'pip':
+    case 'pip3': {
+      const pkgs = state.installedPackages || ['numpy', 'pandas', 'requests', 'flask', 'pytest', 'pillow'];
+      const sub = (args[0] || '').toLowerCase();
+      if (sub === '--version' || sub === '-v') return wrapOutput('pip 24.3 from C:\\Python312\\Lib\\site-packages\\pip (python 3.12)');
+      if (sub === 'list') {
+        return wrapOutput(['Package      Version', '------------ -------', ...pkgs.map((p) => `${p.padEnd(12)} latest`)].join('\n'));
+      }
+      if (sub === 'install') {
+        const pkg = args[1];
+        if (!pkg) return wrapOutput('', 'ERROR: You must give at least one requirement to install', false);
+        const nextList = pkgs.includes(pkg) ? pkgs : [...pkgs, pkg];
+        return {
+          stdout: `Collecting ${pkg}...\nSuccessfully installed ${pkg}-latest`,
+          stderr: '',
+          ok: true,
+          state: { ...state, fs: nextFs, cwd: nextCwd, env: nextEnv, installedPackages: nextList },
+        };
+      }
+      return wrapOutput('pip 24.3 — Usage: pip list | pip install <package> | pip --version');
+    }
+
+    case 'node': {
+      if (args.includes('-v') || args.includes('--version')) {
+        return wrapOutput('v22.12.0 (Node.js LTS — npm 11.0 pre-loaded)');
+      }
+      const eIdx = args.indexOf('-e');
+      if (eIdx !== -1 && args[eIdx + 1]) {
+        const exprCode = args[eIdx + 1];
+        const check = validateCodeStrict('javascript', exprCode);
+        if (!check.ok) return wrapOutput('', `${check.error.kind} (Line ${check.error.line}): ${check.error.message}`, false);
+        const m = exprCode.match(/console\.log\((.*)\);?$/);
+        if (m) return wrapOutput(m[1].replace(/^["'`]|["'`]$/g, ''));
+        return wrapOutput(`Executed: ${exprCode} (use the JS (Node.js) tab above for full live console output)`);
+      }
+      const fileArg = args.find((a) => !a.startsWith('-'));
+      if (!fileArg) return wrapOutput('Welcome to Node.js v22.12.0 — Run `node Projects\\app.js` or switch to the JS (Node.js) tab above.');
+      const abs = normalizeWindowsPath(nextCwd, fileArg);
+      const node = getNode(nextFs, abs, 'windows');
+      if (!node || node.type !== 'file') return wrapOutput('', `Error: Cannot find module '${abs}'`, false);
+      const check = validateCodeStrict('javascript', node.content || '');
+      if (!check.ok) return wrapOutput('', `${check.error.kind} (Line ${check.error.line}): ${check.error.message}`, false);
+      const logs = [];
+      for (const line of (node.content || '').split(/\r?\n/)) {
+        const lm = line.trim().match(/^console\.log\((.*)\);?$/);
+        if (lm) logs.push(lm[1].replace(/^["'`]|["'`]$/g, ''));
+      }
+      return wrapOutput(logs.join('\n') || `Executed ${fileArg} cleanly.`);
+    }
+
+    case 'npm':
+    case 'npx': {
+      const pkgs = state.npmPackages || ['express', 'react', 'vite', 'axios', 'lodash', 'dotenv'];
+      const sub = (args[0] || '').toLowerCase();
+      if (sub === '-v' || sub === '--version' || args.length === 0) {
+        return wrapOutput('11.0.0');
+      }
+      if (sub === 'list' || sub === 'ls') {
+        return wrapOutput(`stdcodeway-win@1.0.0 C:\\Users\\Student\n${pkgs.map((p) => `├── ${p}@latest`).join('\n')}`);
+      }
+      if (sub === 'install' || sub === 'i') {
+        const pkg = args[1];
+        if (!pkg) return wrapOutput('up to date, audited 6 packages in 1s');
+        const nextList = pkgs.includes(pkg) ? pkgs : [...pkgs, pkg];
+        return {
+          stdout: `added 1 package (${pkg}), audited ${nextList.length} packages in 1s`,
+          stderr: '',
+          ok: true,
+          state: { ...state, fs: nextFs, cwd: nextCwd, env: nextEnv, npmPackages: nextList },
+        };
+      }
+      return wrapOutput(`${cmd} ${args.join(' ')} — completed (simulated).`);
+    }
+
+    case 'start': {
+      const target = positional[0] || 'index.html';
+      if (/\.html?$/i.test(target)) {
+        return wrapOutput(`Opened ${target} in preview — switch to the HTML tab above to edit & preview live!`);
+      }
+      if (/\.css$/i.test(target)) {
+        return wrapOutput(`Opened ${target} — switch to the CSS tab above to validate & preview live!`);
+      }
+      return wrapOutput(`Started ${target} (simulated).`);
+    }
+
     case 'color':
     case 'title':
       return wrapOutput('');
@@ -1858,12 +2179,22 @@ function executeWindowsCommand(rawLine, state) {
     case 'exit':
       return wrapOutput('Session remains open in sandbox — switch OS tabs anytime.');
 
-    default:
+    default: {
+      // Allow executing compiled .exe files created via gcc / g++ inside the virtual FS
+      const exeName = rawCmd.replace(/^\.[\\/]/, '');
+      const exeAbs = normalizeWindowsPath(nextCwd, exeName);
+      const exeNode = getNode(nextFs, exeAbs, 'windows');
+      if (exeNode && exeNode.compiledLang && exeNode.sourceCode) {
+        const res = simulateCode(exeNode.compiledLang, exeNode.sourceCode);
+        if (!res.ok) return wrapOutput('', `${res.error.kind}: ${res.error.message}`, false);
+        return wrapOutput(res.output);
+      }
       return wrapOutput(
         '',
         `'${rawCmd}' is not recognized as an internal or external command,\noperable program or batch file.`,
         false
       );
+    }
   }
 }
 

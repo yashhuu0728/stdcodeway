@@ -37,9 +37,9 @@ const FEATURES = [
   },
   {
     to: '/terminal',
-    title: 'Unified Terminal + AI',
+    title: 'Terminal Studio + AI',
     description:
-      'Linux Bash & Windows CMD with built-in C, C++, Java, Python, Node.js, HTML/CSS runtimes and live AI fixes.',
+      'Linux-native Bash commands plus a Windows (CMD) studio with C, C++, Java, Python, Node.js, HTML/CSS & AI fixes.',
     cta: 'Launch terminal',
     icon: SquareTerminal,
     iconStyle: 'bg-pink-500/12 text-pink-600 dark:bg-pink-500/20 dark:text-pink-300',

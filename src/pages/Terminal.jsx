@@ -116,27 +116,34 @@ const QUICK_COMMANDS = {
     'grep "ERROR" documents/server.log',
     'chmod +x projects/deploy.sh',
     'ip addr',
-    'ping -c 3 google.com',
+    'ping stdcodeway.vercel.app',
+    'ping -c 4 google.com',
     'ps aux',
     'df -h',
     'help',
   ],
   windows: [
     'dir',
-    'dir /w',
-    'cd Projects',
-    'type welcome.txt',
-    'findstr "ERROR" Documents\\network.log',
     'ipconfig /all',
-    'ping -n 3 google.com',
+    'ping stdcodeway.vercel.app',
+    'ping -n 4 google.com',
+    'python Projects\\hello.py',
+    'gcc Projects\\main.c -o main.exe',
+    'java -version',
+    'node -v',
+    'pip list',
     'tracert example.com',
-    'tasklist',
     'systeminfo',
     'help',
   ],
 };
 
 const ASSISTANT_BADGE = {
+  'switch-os': {
+    label: 'Windows Tab Only',
+    classes: 'border-sky-400/45 bg-sky-500/12 text-sky-100',
+    badge: 'bg-sky-500/25 text-sky-200',
+  },
   'wrong-os': {
     label: 'Wrong OS Command',
     classes: 'border-amber-400/40 bg-amber-500/10 text-amber-100',
@@ -169,13 +176,13 @@ function makeWelcomeEntry(os) {
     return {
       id: `welcome-win-${Date.now()}`,
       type: 'system',
-      text: 'Microsoft Windows [Version 10.0.26100.2033]\nstdcodeway Unified CMD Studio — Switch between OS Commands or C / C++ / Java / Python / Node.js / HTML / CSS right above!',
+      text: 'Microsoft Windows [Version 10.0.26100.2033]\nstdcodeway Full-Packaged CMD Studio — CMD commands + pre-loaded C (GCC), C++ (G++), Java (JDK 21), Python 3.12 (pip), Node.js v22 (npm), HTML & CSS!',
     };
   }
   return {
     id: `welcome-linux-${Date.now()}`,
     type: 'system',
-    text: 'Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)\nstdcodeway Unified Bash Studio — Switch between OS Commands or C / C++ / Java / Python / Node.js / HTML / CSS right above!',
+    text: 'Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)\nstdcodeway Linux (Bash) — Strictly for Linux-native OS commands (files, permissions, processes, apt & networking).\nNeed C, C++, Java, Python, Node.js, or HTML/CSS? Switch to the Windows (CMD) tab!',
   };
 }
 
@@ -323,12 +330,21 @@ export default function Terminal() {
     setHistoryCursor(-1);
     setAssistantDismissedFor('');
     setRuntimeError(null);
-    if (activeRuntime === 'os') {
+    setWebPreviewDoc('');
+    if (os === 'linux') {
+      setActiveRuntime('os');
+      setTimeout(() => inputRef.current?.focus(), 50);
+    } else if (activeRuntime === 'os') {
       setTimeout(() => inputRef.current?.focus(), 50);
     }
   };
 
   const handleSwitchRuntime = (rt) => {
+    if (activeOs === 'linux' && rt !== 'os') {
+      // Strict isolation: programming runtimes live only inside Windows (CMD)
+      setActiveOs('windows');
+      setSearchParams({ os: 'windows' });
+    }
     setActiveRuntime(rt);
     setRuntimeError(null);
     setWebPreviewDoc('');
@@ -338,7 +354,15 @@ export default function Terminal() {
   };
 
   const applySuggestion = () => {
-    if (!assistantHint?.suggestion) return;
+    if (!assistantHint) return;
+    if (assistantHint.switchOs === 'windows') {
+      handleSwitchOs('windows');
+      setInput(assistantHint.suggestion || '');
+      setAssistantDismissedFor('');
+      setTimeout(() => inputRef.current?.focus(), 50);
+      return;
+    }
+    if (!assistantHint.suggestion) return;
     setInput(assistantHint.suggestion);
     setAssistantDismissedFor('');
     inputRef.current?.focus();
@@ -564,13 +588,12 @@ export default function Terminal() {
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <h1 className="font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-            Unified Terminal Lab
+            Terminal Studio
           </h1>
           <p className="mt-2 max-w-2xl text-base text-slate-600 dark:text-slate-400">
-            Switch between <strong className="text-slate-900 dark:text-white">Linux (Bash)</strong>{' '}
-            and <strong className="text-slate-900 dark:text-white">Windows (CMD)</strong>, then
-            practice OS commands or run <strong className="text-slate-900 dark:text-white">C, C++, Java, Python, Node.js, HTML &amp; CSS</strong>{' '}
-            right inside the same terminal with an inline AI Assistant.
+            Practice strictly native <strong className="text-slate-900 dark:text-white">Linux (Bash)</strong> OS
+            commands, or switch to <strong className="text-slate-900 dark:text-white">Windows (CMD)</strong> for
+            CMD tools plus pre-loaded <strong className="text-slate-900 dark:text-white">C, C++, Java, Python, Node.js, HTML &amp; CSS</strong> runtimes.
           </p>
         </div>
 
@@ -648,41 +671,60 @@ export default function Terminal() {
         </div>
       </div>
 
-      {/* Unified Runtime Environment Switcher inside BOTH Linux & Windows */}
-      <div
-        role="tablist"
-        aria-label="Select runtime environment inside terminal"
-        className="mt-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/70 bg-white/75 p-2 shadow-sm backdrop-blur-md dark:border-sky-400/15 dark:bg-slate-900/70"
-      >
-        <span className="inline-flex items-center gap-1 px-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          <Code2 className="h-3.5 w-3.5 text-pink-500" />
-          Runtime:
-        </span>
-        {RUNTIME_TABS.map((rt) => {
-          const active = activeRuntime === rt.id;
-          return (
-            <button
-              key={rt.id}
-              id={`runtime-tab-${rt.id}`}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => handleSwitchRuntime(rt.id)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                active
-                  ? 'bg-gradient-to-r from-sky-500 via-indigo-500 to-pink-500 text-white shadow-sm shadow-sky-500/25'
-                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              {rt.id === 'os'
-                ? activeOs === 'linux'
-                  ? 'OS Commands (Bash)'
-                  : 'OS Commands (CMD)'
-                : rt.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Strict Isolation: Programming Runtimes ONLY inside Windows (CMD) */}
+      {activeOs === 'windows' ? (
+        <div
+          id="windows-runtime-bar"
+          role="tablist"
+          aria-label="Select runtime environment inside Windows terminal"
+          className="mt-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/70 bg-white/75 p-2 shadow-sm backdrop-blur-md dark:border-sky-400/15 dark:bg-slate-900/70"
+        >
+          <span className="inline-flex items-center gap-1 px-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <Code2 className="h-3.5 w-3.5 text-pink-500" />
+            Runtimes:
+          </span>
+          {RUNTIME_TABS.map((rt) => {
+            const active = activeRuntime === rt.id;
+            return (
+              <button
+                key={rt.id}
+                id={`runtime-tab-${rt.id}`}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleSwitchRuntime(rt.id)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  active
+                    ? 'bg-gradient-to-r from-sky-500 via-indigo-500 to-pink-500 text-white shadow-sm shadow-sky-500/25'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {rt.id === 'os' ? 'OS Commands (CMD)' : rt.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          id="linux-isolation-notice"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-900 backdrop-blur-md dark:border-emerald-400/20 dark:bg-emerald-500/12 dark:text-emerald-200"
+        >
+          <span className="font-medium">
+            <strong className="font-bold">Linux-Native OS Only:</strong> Practice Bash file,
+            permission, process, apt &amp; networking commands. Programming runtimes (C, C++, Java,
+            Python, Node.js, HTML/CSS) live inside the{' '}
+            <strong className="font-bold">Windows (CMD)</strong> tab.
+          </span>
+          <button
+            id="notice-switch-windows-btn"
+            type="button"
+            onClick={() => handleSwitchOs('windows')}
+            className="shrink-0 rounded-xl bg-sky-600 px-3 py-1 text-[11px] font-bold text-white transition-colors hover:bg-sky-500"
+          >
+            Switch to Windows (CMD)
+          </button>
+        </div>
+      )}
 
       {/* Main Terminal Window */}
       <div
@@ -858,30 +900,51 @@ export default function Terminal() {
                 );
               }
               if (entry.type === 'ai-tip') {
+                const isSwitchWin = entry.hint.switchOs === 'windows';
                 return (
                   <div
                     key={entry.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                      isSwitchWin
+                        ? 'border-sky-400/35 bg-sky-500/12 text-sky-100'
+                        : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200'
+                    }`}
                   >
                     <div className="flex items-start gap-2">
-                      <Bot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <Bot className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isSwitchWin ? 'text-sky-400' : 'text-emerald-400'}`} />
                       <span>
-                        <strong className="text-emerald-300">AI Tip:</strong> {entry.hint.reason}{' '}
-                        Try{' '}
-                        <code className="rounded bg-slate-900/80 px-1.5 py-0.5 font-bold text-white">
-                          {entry.hint.suggestion}
-                        </code>
+                        <strong className={isSwitchWin ? 'text-sky-300' : 'text-emerald-300'}>
+                          {isSwitchWin ? 'OS Isolation: ' : 'AI Tip: '}
+                        </strong>
+                        {entry.hint.reason}
+                        {!isSwitchWin && (
+                          <>
+                            {' '}Try{' '}
+                            <code className="rounded bg-slate-900/80 px-1.5 py-0.5 font-bold text-white">
+                              {entry.hint.suggestion}
+                            </code>
+                          </>
+                        )}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        runCommand(entry.hint.suggestion);
+                        if (isSwitchWin) {
+                          handleSwitchOs('windows');
+                          setInput(entry.hint.suggestion || '');
+                        } else {
+                          runCommand(entry.hint.suggestion);
+                        }
                       }}
-                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-emerald-500"
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold text-white transition-colors ${
+                        isSwitchWin
+                          ? 'bg-sky-600 hover:bg-sky-500'
+                          : 'bg-emerald-600 hover:bg-emerald-500'
+                      }`}
                     >
-                      Run Fix
+                      {isSwitchWin ? 'Switch to Windows (CMD)' : 'Run Fix'}
                     </button>
                   </div>
                 );
@@ -1013,11 +1076,30 @@ export default function Terminal() {
                         id="ai-apply-fix-btn"
                         type="button"
                         onClick={applySuggestion}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-500"
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors ${
+                          assistantHint.switchOs === 'windows'
+                            ? 'bg-sky-600 hover:bg-sky-500'
+                            : 'bg-emerald-600 hover:bg-emerald-500'
+                        }`}
                       >
-                        <Wand2 className="h-3.5 w-3.5" />
-                        <span>Apply Fix</span>
-                        <kbd className="ml-0.5 rounded bg-emerald-700/80 px-1.5 py-0.5 font-mono text-[10px]">
+                        {assistantHint.switchOs === 'windows' ? (
+                          <>
+                            <FolderOpen className="h-3.5 w-3.5" />
+                            <span>Switch to Windows (CMD)</span>
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="h-3.5 w-3.5" />
+                            <span>Apply Fix</span>
+                          </>
+                        )}
+                        <kbd
+                          className={`ml-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                            assistantHint.switchOs === 'windows'
+                              ? 'bg-sky-700/80'
+                              : 'bg-emerald-700/80'
+                          }`}
+                        >
                           Tab
                         </kbd>
                       </button>

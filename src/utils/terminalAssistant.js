@@ -17,7 +17,15 @@ const WINDOWS_COMMANDS = [
   'set', 'path', 'systeminfo', 'tasklist', 'taskkill', 'ipconfig', 'ping', 'tracert',
   'nslookup', 'netsh', 'netstat', 'arp', 'chkdsk', 'sfc', 'diskpart', 'shutdown',
   'color', 'title', 'doskey', 'exit',
+  'gcc', 'g++', 'javac', 'java', 'python', 'python3', 'pip', 'pip3',
+  'node', 'npm', 'npx', 'start',
 ];
+
+const LINUX_BLOCKED_RUNTIMES = new Set([
+  'gcc', 'g++', 'clang', 'cc', 'javac', 'java', 'python', 'python3',
+  'pip', 'pip3', 'node', 'npm', 'npx', 'deno', 'bun', 'go', 'rustc',
+  'cargo', 'php', 'ruby', 'perl',
+]);
 
 const CROSS_OS_TO_WINDOWS = {
   ls: { target: 'dir', reason: '`ls` is a Linux command. Windows CMD uses `dir` to list files.' },
@@ -197,6 +205,17 @@ export function analyzeTerminalInput(rawInput, os = 'linux') {
   const headLower = head.toLowerCase();
   const restStr = rest.join(' ');
   const prefix = hasSudo ? 'sudo ' : '';
+
+  // 2b. Enforce strict OS isolation: block programming runtimes in Linux (Bash)
+  if (os === 'linux' && LINUX_BLOCKED_RUNTIMES.has(headLower)) {
+    return {
+      kind: 'switch-os',
+      switchOs: 'windows',
+      suggestion: input,
+      reason: `Linux (Bash) mode only supports Linux-native OS commands. "${head}" is a programming runtime/compiler available in the Windows (CMD) tab.`,
+      tip: 'Click "Switch to Windows (CMD)" to run C, C++, Java, Python, Node.js, HTML & CSS.',
+    };
+  }
 
   // 3. Common Bash spacing mistakes
   if (os === 'linux' && head === 'cd..') {
