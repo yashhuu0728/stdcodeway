@@ -29,21 +29,21 @@ const FEATURES = [
     to: '/playground',
     title: 'Strict Playground',
     description:
-      'Experiment with HTML, CSS, JS, Python, Java, C, and C++ with strict line-level typo and error hints.',
+      'Run HTML, CSS, JS, Python, Java, C, and C++ with strict line checks, animated error blasts & AI hints.',
     cta: 'Open playground',
     icon: Terminal,
-    iconStyle: 'bg-purple-600/10 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400',
+    iconStyle: 'bg-purple-500/12 text-purple-600 dark:bg-purple-500/20 dark:text-purple-300',
     ctaStyle: 'text-purple-600 dark:text-purple-400',
   },
   {
     to: '/terminal',
-    title: 'Dual Terminal + AI Bot',
+    title: 'Unified Terminal + AI',
     description:
-      'Practice real Linux Bash and Windows CMD commands with live inline AI suggestions and fixes.',
+      'Linux Bash & Windows CMD with built-in C, C++, Java, Python, Node.js, HTML/CSS runtimes and live AI fixes.',
     cta: 'Launch terminal',
     icon: SquareTerminal,
-    iconStyle: 'bg-teal-500/15 text-teal-700 dark:bg-teal-500/20 dark:text-teal-300',
-    ctaStyle: 'text-teal-600 dark:text-teal-400',
+    iconStyle: 'bg-pink-500/12 text-pink-600 dark:bg-pink-500/20 dark:text-pink-300',
+    ctaStyle: 'text-pink-600 dark:text-pink-400',
   },
   {
     to: '/games',

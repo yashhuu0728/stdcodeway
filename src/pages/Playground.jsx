@@ -5,14 +5,13 @@ import {
   Check,
   Copy,
   Info,
-  Lightbulb,
   Play,
   RotateCcw,
-  ShieldAlert,
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
 import CodeBreakdown from '../components/CodeBreakdown';
+import ErrorBlastDiagnostic from '../components/ErrorBlastDiagnostic';
 import {
   PLAYGROUND_TEMPLATES,
   TEMPLATE_TIERS,
@@ -73,78 +72,6 @@ function buildJsSandboxDoc(userCode, runId) {
 </html>`;
 }
 
-function ErrorDiagnosticCard({ error, languageLabel }) {
-  if (!error) return null;
-  const codeLine = error.codeLine ?? '';
-  const colIdx = Math.max(0, (error.column || 1) - 1);
-  const tokLen = Math.max(1, error.token ? error.token.length : 1);
-
-  const beforeTok = codeLine.slice(0, colIdx);
-  const tokSlice = codeLine.slice(colIdx, colIdx + tokLen) || error.token || ' ';
-  const afterTok = codeLine.slice(colIdx + tokSlice.length);
-  const caretPad = ' '.repeat(colIdx);
-  const caretMarks = '^'.repeat(Math.max(1, tokSlice.length));
-
-  return (
-    <div
-      id="playground-error-panel"
-      role="alert"
-      className="rounded-2xl border border-rose-500/40 bg-rose-950/35 p-4 text-left font-sans text-rose-100 sm:p-5"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300">
-            <ShieldAlert className="h-4 w-4" />
-          </span>
-          <span className="font-display text-sm font-extrabold text-rose-200">
-            Execution Halted — {error.kind || 'SyntaxError'}
-          </span>
-        </div>
-        <span className="rounded-full border border-rose-400/30 bg-rose-500/20 px-2.5 py-0.5 font-mono text-[11px] font-bold text-rose-200">
-          Line {error.line}, Col {error.column} • {languageLabel}
-        </span>
-      </div>
-
-      <p className="mt-3 text-sm font-medium text-white">{error.message}</p>
-
-      {/* Highlighted source line + caret pointer */}
-      <div className="mt-3 overflow-x-auto rounded-xl border border-rose-500/30 bg-[#0A0F1D] p-3 font-mono text-xs leading-relaxed sm:text-sm">
-        <div className="flex">
-          <span className="mr-3 select-none border-r border-slate-700 pr-3 text-rose-400/90">
-            {String(error.line).padStart(2, ' ')}
-          </span>
-          <div className="whitespace-pre text-slate-200">
-            <span>{beforeTok}</span>
-            <mark className="rounded bg-rose-500/40 px-0.5 font-bold text-rose-100 ring-1 ring-rose-400/80">
-              {tokSlice}
-            </mark>
-            <span>{afterTok}</span>
-          </div>
-        </div>
-        <div className="flex">
-          <span className="mr-3 select-none border-r border-transparent pr-3 text-transparent">
-            {String(error.line).padStart(2, ' ')}
-          </span>
-          <span className="whitespace-pre font-bold text-rose-400">
-            {caretPad}
-            {caretMarks}
-          </span>
-        </div>
-      </div>
-
-      {error.hint && (
-        <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100">
-          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-          <p>
-            <strong className="font-bold text-amber-200">How to fix: </strong>
-            {error.hint}
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function Playground() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -182,6 +109,7 @@ export default function Playground() {
   const [jsSandbox, setJsSandbox] = useState({ runId: 0, srcDoc: '' });
   const jsStartRef = useRef(0);
   const [runPulse, setRunPulse] = useState(false);
+  const [blastSeq, setBlastSeq] = useState(0);
   const [copied, setCopied] = useState(false);
 
   const gutterRef = useRef(null);
@@ -227,6 +155,7 @@ export default function Playground() {
           const col = stackMatch ? Math.max(1, Number(stackMatch[2])) : 1;
           const codeLine = codeLines[line - 1] || '';
           const tok = codeLine.trim().split(/\s+/)[0] || '';
+          setBlastSeq((n) => n + 1);
           setConsoleResult({
             ok: false,
             elapsedMs: Math.max(1, Math.round(performance.now() - jsStartRef.current)),
@@ -296,6 +225,7 @@ export default function Playground() {
     if (!validation.ok) {
       setJsLogs([]);
       setJsSandbox({ runId: 0, srcDoc: '' });
+      setBlastSeq((n) => n + 1);
       setConsoleResult({
         ok: false,
         elapsedMs: 1,
@@ -635,7 +565,11 @@ export default function Playground() {
         {template.mode === 'web' ? (
           displayedError ? (
             <div className="bg-[#0B1120] p-5">
-              <ErrorDiagnosticCard error={displayedError} languageLabel={template.label} />
+              <ErrorBlastDiagnostic
+                error={displayedError}
+                languageLabel={template.label}
+                blastKey={`${activeLang}-${blastSeq}-${displayedError.line}-${displayedError.column}-${displayedError.token}`}
+              />
             </div>
           ) : (
             <iframe
@@ -648,7 +582,11 @@ export default function Playground() {
         ) : template.mode === 'js-live' ? (
           <div className="custom-scroll min-h-[240px] max-h-[340px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed">
             {displayedError ? (
-              <ErrorDiagnosticCard error={displayedError} languageLabel={template.label} />
+              <ErrorBlastDiagnostic
+                error={displayedError}
+                languageLabel={template.label}
+                blastKey={`${activeLang}-${blastSeq}-${displayedError.line}-${displayedError.column}-${displayedError.token}`}
+              />
             ) : jsSandbox.runId === 0 ? (
               <p className="text-slate-500">
                 Press <strong className="text-emerald-400">Run Code</strong> to validate strictly
@@ -691,7 +629,11 @@ export default function Playground() {
         ) : (
           <div className="custom-scroll min-h-[240px] max-h-[340px] overflow-auto bg-[#0B1120] p-5 font-mono text-sm leading-relaxed text-emerald-300">
             {displayedError ? (
-              <ErrorDiagnosticCard error={displayedError} languageLabel={template.label} />
+              <ErrorBlastDiagnostic
+                error={displayedError}
+                languageLabel={template.label}
+                blastKey={`${activeLang}-${blastSeq}-${displayedError.line}-${displayedError.column}-${displayedError.token}`}
+              />
             ) : consoleResult ? (
               <pre className="whitespace-pre-wrap">{consoleResult.output}</pre>
             ) : (

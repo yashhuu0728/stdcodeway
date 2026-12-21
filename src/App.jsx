@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AuthModal from './components/AuthModal';
+import AnimeBackdrop from './components/AnimeBackdrop';
 import Home from './pages/Home';
 import Courses from './pages/Courses';
 import Playground from './pages/Playground';
@@ -23,10 +24,11 @@ function ScrollToTop() {
 
 function AppShell() {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="relative flex min-h-screen flex-col">
+      <AnimeBackdrop />
       <ScrollToTop />
       <Navbar />
-      <main className="flex-1">
+      <main className="relative z-10 flex-1">
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/courses" element={<Courses />} />
@@ -37,7 +39,9 @@ function AppShell() {
           <Route path="*" element={<Home />} />
         </Routes>
       </main>
-      <Footer />
+      <div className="relative z-10">
+        <Footer />
+      </div>
       <AuthModal />
     </div>
   );

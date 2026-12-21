@@ -1,23 +1,112 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   Bot,
   CheckCircle2,
+  Code2,
   CornerDownLeft,
   Eraser,
   FolderOpen,
   Lightbulb,
+  Play,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Terminal as TerminalIcon,
   Wand2,
 } from 'lucide-react';
+import ErrorBlastDiagnostic from '../components/ErrorBlastDiagnostic';
+import { PLAYGROUND_TEMPLATES } from '../data/playgroundTemplates';
+import { simulateCode } from '../utils/codeRunner';
+import { validateCodeStrict } from '../utils/strictValidator';
 import {
   createInitialTerminalState,
   executeTerminalCommand,
 } from '../utils/terminalEngine';
 import { analyzeTerminalInput } from '../utils/terminalAssistant';
+
+const RUNTIME_TABS = [
+  { id: 'os', label: 'OS Commands' },
+  { id: 'c', label: 'C' },
+  { id: 'cpp', label: 'C++' },
+  { id: 'java', label: 'Java' },
+  { id: 'python', label: 'Python' },
+  { id: 'javascript', label: 'JS (Node.js)' },
+  { id: 'html', label: 'HTML' },
+  { id: 'css', label: 'CSS' },
+];
+
+const RUNTIME_FILES = {
+  c: 'main.c',
+  cpp: 'main.cpp',
+  java: 'Main.java',
+  python: 'main.py',
+  javascript: 'script.js',
+  html: 'index.html',
+  css: 'styles.css',
+};
+
+function getRuntimeShellCmd(os, runtime) {
+  if (runtime === 'c') {
+    return os === 'windows'
+      ? 'gcc main.c -o main.exe && main.exe'
+      : 'gcc main.c -o main && ./main';
+  }
+  if (runtime === 'cpp') {
+    return os === 'windows'
+      ? 'g++ main.cpp -o main.exe && main.exe'
+      : 'g++ main.cpp -o main && ./main';
+  }
+  if (runtime === 'java') return 'javac Main.java && java Main';
+  if (runtime === 'python') return os === 'windows' ? 'python main.py' : 'python3 main.py';
+  if (runtime === 'javascript') return 'node script.js';
+  if (runtime === 'html') {
+    return os === 'windows' ? 'start index.html (strict preview)' : 'xdg-open index.html (strict preview)';
+  }
+  return os === 'windows' ? 'validate styles.css & preview' : 'css-check styles.css && preview';
+}
+
+function buildNodeSandboxDoc(userCode, runId) {
+  const safeCode = userCode.replace(/<\/script>/gi, '<\\/script>');
+  return `<!doctype html>
+<html>
+  <body>
+    <script>
+      (function () {
+        const runId = ${runId};
+        const formatArg = (val) => {
+          if (typeof val === 'string') return val;
+          if (val === undefined) return 'undefined';
+          if (val === null) return 'null';
+          if (typeof val === 'object') {
+            try { return JSON.stringify(val); } catch { return String(val); }
+          }
+          return String(val);
+        };
+        const post = (kind, text) => {
+          parent.postMessage({ source: 'stdcodeway-term-node', runId, kind, text }, '*');
+        };
+        console.log = (...args) => post('log', args.map(formatArg).join(' '));
+        console.warn = (...args) => post('warn', args.map(formatArg).join(' '));
+        console.error = (...args) => post('error', args.map(formatArg).join(' '));
+        try {
+          ${safeCode}
+        } catch (err) {
+          post('runtime-error', JSON.stringify({
+            name: err && err.name ? err.name : 'RuntimeError',
+            message: err && err.message ? err.message : String(err),
+            stack: err && err.stack ? err.stack : '',
+          }));
+        } finally {
+          post('done', '');
+        }
+      })();
+    </script>
+  </body>
+</html>`;
+}
 
 const QUICK_COMMANDS = {
   linux: [
@@ -50,27 +139,27 @@ const QUICK_COMMANDS = {
 const ASSISTANT_BADGE = {
   'wrong-os': {
     label: 'Wrong OS Command',
-    classes: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
+    classes: 'border-amber-400/40 bg-amber-500/10 text-amber-100',
     badge: 'bg-amber-500/20 text-amber-300',
   },
   typo: {
     label: 'Command Typo',
-    classes: 'border-rose-500/40 bg-rose-500/10 text-rose-100',
+    classes: 'border-rose-400/40 bg-rose-500/10 text-rose-100',
     badge: 'bg-rose-500/20 text-rose-300',
   },
   'invalid-flag': {
     label: 'Invalid Flag',
-    classes: 'border-sky-500/40 bg-sky-500/10 text-sky-100',
+    classes: 'border-sky-400/40 bg-sky-500/10 text-sky-100',
     badge: 'bg-sky-500/20 text-sky-300',
   },
   syntax: {
     label: 'Syntax Issue',
-    classes: 'border-rose-500/40 bg-rose-500/10 text-rose-100',
+    classes: 'border-rose-400/40 bg-rose-500/10 text-rose-100',
     badge: 'bg-rose-500/20 text-rose-300',
   },
   lookalike: {
     label: 'Lookalike Char',
-    classes: 'border-amber-500/40 bg-amber-500/10 text-amber-100',
+    classes: 'border-amber-400/40 bg-amber-500/10 text-amber-100',
     badge: 'bg-amber-500/20 text-amber-300',
   },
 };
@@ -80,13 +169,13 @@ function makeWelcomeEntry(os) {
     return {
       id: `welcome-win-${Date.now()}`,
       type: 'system',
-      text: 'Microsoft Windows [Version 10.0.26100.2033]\n(c) Microsoft Corporation. All rights reserved.\nstdcodeway CMD Simulator — Type "help" for commands. Inline AI Assistant is active!',
+      text: 'Microsoft Windows [Version 10.0.26100.2033]\nstdcodeway Unified CMD Studio — Switch between OS Commands or C / C++ / Java / Python / Node.js / HTML / CSS right above!',
     };
   }
   return {
     id: `welcome-linux-${Date.now()}`,
     type: 'system',
-    text: 'Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)\nstdcodeway Bash Simulator — Type "help" for commands. Inline AI Assistant is active!',
+    text: 'Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)\nstdcodeway Unified Bash Studio — Switch between OS Commands or C / C++ / Java / Python / Node.js / HTML / CSS right above!',
   };
 }
 
@@ -110,6 +199,7 @@ export default function Terminal() {
   const incomingCmd = location.state?.cmd || searchParams.get('cmd') || '';
 
   const [activeOs, setActiveOs] = useState(initialOs);
+  const [activeRuntime, setActiveRuntime] = useState('os');
   const [sessions, setSessions] = useState(() => ({
     linux: createInitialTerminalState('linux'),
     windows: createInitialTerminalState('windows'),
@@ -118,12 +208,30 @@ export default function Terminal() {
     linux: [makeWelcomeEntry('linux')],
     windows: [makeWelcomeEntry('windows')],
   }));
+  const [runtimeCode, setRuntimeCode] = useState(() => ({
+    c: PLAYGROUND_TEMPLATES.c.tiers.basics.code,
+    cpp: PLAYGROUND_TEMPLATES.cpp.tiers.basics.code,
+    java: PLAYGROUND_TEMPLATES.java.tiers.basics.code,
+    python: PLAYGROUND_TEMPLATES.python.tiers.basics.code,
+    javascript: PLAYGROUND_TEMPLATES.javascript.tiers.basics.code,
+    html: PLAYGROUND_TEMPLATES.html.tiers.basics.code,
+    css: PLAYGROUND_TEMPLATES.css.tiers.basics.code,
+  }));
+  const [runtimeError, setRuntimeError] = useState(null);
+  const [blastSeq, setBlastSeq] = useState(0);
+  const [webPreviewDoc, setWebPreviewDoc] = useState('');
+  const [nodeSandbox, setNodeSandbox] = useState({ runId: 0, srcDoc: '' });
+
   const [input, setInput] = useState(incomingCmd);
   const [historyCursor, setHistoryCursor] = useState(-1);
   const [assistantDismissedFor, setAssistantDismissedFor] = useState('');
 
   const inputRef = useRef(null);
   const scrollEndRef = useRef(null);
+  const editorGutterRef = useRef(null);
+  const editorTextRef = useRef(null);
+  const nodeRunLogsRef = useRef([]);
+  const nodeTargetOsRef = useRef(activeOs);
 
   const currentSession = sessions[activeOs];
   const currentLogs = logs[activeOs];
@@ -132,29 +240,101 @@ export default function Terminal() {
       ? formatLinuxPrompt(currentSession.cwd)
       : formatWindowsPrompt(currentSession.cwd);
 
-  // Live inline AI command analysis as the user types
   const assistantHint = useMemo(() => {
-    if (!input.trim() || input === assistantDismissedFor) return null;
+    if (activeRuntime !== 'os' || !input.trim() || input === assistantDismissedFor) return null;
     return analyzeTerminalInput(input, activeOs);
-  }, [input, activeOs, assistantDismissedFor]);
+  }, [activeRuntime, input, activeOs, assistantDismissedFor]);
+
+  const activeCode = activeRuntime === 'os' ? '' : runtimeCode[activeRuntime] || '';
+  const activeCodeLines = useMemo(
+    () => activeCode.replace(/\r\n/g, '\n').split('\n'),
+    [activeCode]
+  );
+  const runtimeValidation = useMemo(() => {
+    if (activeRuntime === 'os') return { ok: true, error: null };
+    return validateCodeStrict(activeRuntime, activeCode);
+  }, [activeRuntime, activeCode]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [currentLogs.length, assistantHint]);
+  }, [currentLogs.length, assistantHint, runtimeError, webPreviewDoc]);
 
-  // Auto-focus terminal input on mount when arriving with a pre-filled command
   useEffect(() => {
-    if (incomingCmd) {
+    if (incomingCmd && activeRuntime === 'os') {
       inputRef.current?.focus();
     }
-  }, [incomingCmd]);
+  }, [incomingCmd, activeRuntime]);
+
+  // Listen for sandboxed Node.js execution logs inside Terminal
+  useEffect(() => {
+    const onMessage = (event) => {
+      const data = event.data;
+      if (!data || data.source !== 'stdcodeway-term-node') return;
+      if (data.runId !== nodeSandbox.runId) return;
+
+      const targetOs = nodeTargetOsRef.current;
+      if (data.kind === 'runtime-error') {
+        try {
+          const parsed = JSON.parse(data.text);
+          const stackMatch = (parsed.stack || '').match(/about:srcdoc:(\d+):(\d+)/);
+          const line = stackMatch ? Math.max(1, Number(stackMatch[1]) - 19) : 1;
+          const col = stackMatch ? Math.max(1, Number(stackMatch[2])) : 1;
+          const codeLine = activeCodeLines[line - 1] || '';
+          const tok = codeLine.trim().split(/\s+/)[0] || '';
+          setBlastSeq((n) => n + 1);
+          setRuntimeError({
+            line,
+            column: col,
+            token: tok,
+            codeLine,
+            kind: parsed.name || 'RuntimeError',
+            message: parsed.message,
+            hint: 'Verify variable spelling, function arguments, and null/undefined checks on this line.',
+          });
+        } catch {
+          nodeRunLogsRef.current.push(data.text);
+        }
+        return;
+      }
+
+      if (data.kind === 'done') {
+        const text = nodeRunLogsRef.current.join('\n') || '(Finished with no console output)';
+        setLogs((prev) => ({
+          ...prev,
+          [targetOs]: [
+            ...prev[targetOs],
+            { id: `${Date.now()}-node-out`, type: 'stdout', text },
+          ],
+        }));
+        nodeRunLogsRef.current = [];
+        return;
+      }
+
+      nodeRunLogsRef.current.push(data.text);
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [nodeSandbox.runId, activeCodeLines]);
 
   const handleSwitchOs = (os) => {
     setActiveOs(os);
     setSearchParams({ os });
     setHistoryCursor(-1);
     setAssistantDismissedFor('');
-    setTimeout(() => inputRef.current?.focus(), 50);
+    setRuntimeError(null);
+    if (activeRuntime === 'os') {
+      setTimeout(() => inputRef.current?.focus(), 50);
+    }
+  };
+
+  const handleSwitchRuntime = (rt) => {
+    setActiveRuntime(rt);
+    setRuntimeError(null);
+    setWebPreviewDoc('');
+    if (rt === 'os') {
+      setTimeout(() => inputRef.current?.focus(), 50);
+    }
   };
 
   const applySuggestion = () => {
@@ -214,6 +394,93 @@ export default function Terminal() {
     setTimeout(() => inputRef.current?.focus(), 20);
   };
 
+  const runRuntimeCode = () => {
+    const shellCmd = getRuntimeShellCmd(activeOs, activeRuntime);
+    const entryId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const validation = validateCodeStrict(activeRuntime, activeCode);
+
+    if (!validation.ok) {
+      setWebPreviewDoc('');
+      setBlastSeq((n) => n + 1);
+      setRuntimeError(validation.error);
+      setLogs((prev) => ({
+        ...prev,
+        [activeOs]: [
+          ...prev[activeOs],
+          { id: `${entryId}-cmd`, type: 'cmd', prompt: promptText, text: shellCmd },
+          {
+            id: `${entryId}-err`,
+            type: 'stderr',
+            text: `✖ Halted [${validation.error.kind}] on Line ${validation.error.line}, Col ${validation.error.column}: ${validation.error.message}`,
+          },
+        ],
+      }));
+      return;
+    }
+
+    setRuntimeError(null);
+    setLogs((prev) => ({
+      ...prev,
+      [activeOs]: [
+        ...prev[activeOs],
+        { id: `${entryId}-cmd`, type: 'cmd', prompt: promptText, text: shellCmd },
+      ],
+    }));
+
+    if (activeRuntime === 'html') {
+      const css = PLAYGROUND_TEMPLATES.html.tiers.basics.companionCss || '';
+      setWebPreviewDoc(`<!doctype html><html><head><style>${css}</style></head><body>${activeCode}</body></html>`);
+      setLogs((prev) => ({
+        ...prev,
+        [activeOs]: [
+          ...prev[activeOs],
+          { id: `${entryId}-out`, type: 'stdout', text: '✔ Strict HTML validation passed — live preview rendered below.' },
+        ],
+      }));
+      return;
+    }
+
+    if (activeRuntime === 'css') {
+      const html = PLAYGROUND_TEMPLATES.css.tiers.basics.companionHtml || '';
+      setWebPreviewDoc(`<!doctype html><html><head><style>${activeCode}</style></head><body>${html}</body></html>`);
+      setLogs((prev) => ({
+        ...prev,
+        [activeOs]: [
+          ...prev[activeOs],
+          { id: `${entryId}-out`, type: 'stdout', text: '✔ Strict CSS validation passed — styled preview rendered below.' },
+        ],
+      }));
+      return;
+    }
+
+    setWebPreviewDoc('');
+    if (activeRuntime === 'javascript') {
+      const nextId = nodeSandbox.runId + 1;
+      nodeRunLogsRef.current = [];
+      nodeTargetOsRef.current = activeOs;
+      setNodeSandbox({
+        runId: nextId,
+        srcDoc: buildNodeSandboxDoc(activeCode, nextId),
+      });
+      return;
+    }
+
+    // C, C++, Java, Python strict simulation
+    const res = simulateCode(activeRuntime, activeCode);
+    if (!res.ok) {
+      setBlastSeq((n) => n + 1);
+      setRuntimeError(res.error);
+      return;
+    }
+    setLogs((prev) => ({
+      ...prev,
+      [activeOs]: [
+        ...prev[activeOs],
+        { id: `${entryId}-out`, type: 'stdout', text: res.output },
+      ],
+    }));
+  };
+
   const handleKeyDown = (e) => {
     if (e.key === 'Tab') {
       e.preventDefault();
@@ -262,7 +529,9 @@ export default function Terminal() {
 
   const handleClear = () => {
     setLogs((prev) => ({ ...prev, [activeOs]: [] }));
-    inputRef.current?.focus();
+    setRuntimeError(null);
+    setWebPreviewDoc('');
+    if (activeRuntime === 'os') inputRef.current?.focus();
   };
 
   const handleReset = () => {
@@ -277,12 +546,17 @@ export default function Terminal() {
     setInput('');
     setHistoryCursor(-1);
     setAssistantDismissedFor('');
-    inputRef.current?.focus();
+    setRuntimeError(null);
+    setWebPreviewDoc('');
+    if (activeRuntime === 'os') inputRef.current?.focus();
   };
 
   const hintTheme = assistantHint
     ? ASSISTANT_BADGE[assistantHint.kind] || ASSISTANT_BADGE.typo
     : null;
+
+  const activeRuntimeLabel =
+    RUNTIME_TABS.find((t) => t.id === activeRuntime)?.label || activeRuntime;
 
   return (
     <div className="animate-fade-up mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
@@ -290,24 +564,23 @@ export default function Terminal() {
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <h1 className="font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-            Interactive Terminal Lab
+            Unified Terminal Lab
           </h1>
           <p className="mt-2 max-w-2xl text-base text-slate-600 dark:text-slate-400">
-            Practice real Linux (Bash) and Windows (CMD) commands in a safe virtual file system —
-            with a live inline AI Assistant that catches typos, invalid flags, and wrong-OS commands
-            as you type.
+            Switch between <strong className="text-slate-900 dark:text-white">Linux (Bash)</strong>{' '}
+            and <strong className="text-slate-900 dark:text-white">Windows (CMD)</strong>, then
+            practice OS commands or run <strong className="text-slate-900 dark:text-white">C, C++, Java, Python, Node.js, HTML &amp; CSS</strong>{' '}
+            right inside the same terminal with an inline AI Assistant.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to={`/courses?lang=${activeOs}`}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-400/70"
-          >
-            <span>Open {activeOs === 'linux' ? 'Linux' : 'Windows'} Course</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
+        <Link
+          to={`/courses?lang=${activeOs}`}
+          className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur-md transition-colors hover:border-sky-400 hover:text-sky-600 dark:border-slate-700/80 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:border-sky-400/70"
+        >
+          <span>Open {activeOs === 'linux' ? 'Linux' : 'Windows'} Course</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
       </div>
 
       {/* OS Terminal Switcher + Controls */}
@@ -315,7 +588,7 @@ export default function Terminal() {
         <div
           role="tablist"
           aria-label="Choose terminal environment"
-          className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+          className="inline-flex rounded-2xl border border-white/70 bg-white/80 p-1 shadow-sm backdrop-blur-md dark:border-sky-400/15 dark:bg-slate-900/75"
         >
           <button
             id="terminal-tab-linux"
@@ -325,8 +598,8 @@ export default function Terminal() {
             onClick={() => handleSwitchOs('linux')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
               activeOs === 'linux'
-                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/25'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-500/25'
+                : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >
             <TerminalIcon className="h-4 w-4" />
@@ -340,8 +613,8 @@ export default function Terminal() {
             onClick={() => handleSwitchOs('windows')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
               activeOs === 'windows'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-sm shadow-sky-500/25'
+                : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >
             <FolderOpen className="h-4 w-4" />
@@ -350,7 +623,7 @@ export default function Terminal() {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="hidden items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 sm:inline-flex dark:text-emerald-300">
+          <span className="hidden items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 backdrop-blur-md sm:inline-flex dark:text-emerald-300">
             <Bot className="h-3.5 w-3.5" />
             AI Assistant: On
           </span>
@@ -358,7 +631,7 @@ export default function Terminal() {
             id="terminal-clear-btn"
             type="button"
             onClick={handleClear}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs font-semibold text-slate-700 backdrop-blur-md transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <Eraser className="h-3.5 w-3.5" />
             Clear
@@ -367,7 +640,7 @@ export default function Terminal() {
             id="terminal-reset-btn"
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs font-semibold text-slate-700 backdrop-blur-md transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset FS
@@ -375,37 +648,182 @@ export default function Terminal() {
         </div>
       </div>
 
+      {/* Unified Runtime Environment Switcher inside BOTH Linux & Windows */}
+      <div
+        role="tablist"
+        aria-label="Select runtime environment inside terminal"
+        className="mt-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/70 bg-white/75 p-2 shadow-sm backdrop-blur-md dark:border-sky-400/15 dark:bg-slate-900/70"
+      >
+        <span className="inline-flex items-center gap-1 px-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <Code2 className="h-3.5 w-3.5 text-pink-500" />
+          Runtime:
+        </span>
+        {RUNTIME_TABS.map((rt) => {
+          const active = activeRuntime === rt.id;
+          return (
+            <button
+              key={rt.id}
+              id={`runtime-tab-${rt.id}`}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => handleSwitchRuntime(rt.id)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                active
+                  ? 'bg-gradient-to-r from-sky-500 via-indigo-500 to-pink-500 text-white shadow-sm shadow-sky-500/25'
+                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              {rt.id === 'os'
+                ? activeOs === 'linux'
+                  ? 'OS Commands (Bash)'
+                  : 'OS Commands (CMD)'
+                : rt.label}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Main Terminal Window */}
       <div
-        onClick={() => inputRef.current?.focus()}
-        className="mt-5 overflow-hidden rounded-3xl border border-slate-800 bg-[#0A0F1D] shadow-2xl shadow-slate-900/25"
+        onClick={() => {
+          if (activeRuntime === 'os') inputRef.current?.focus();
+        }}
+        className="mt-4 overflow-hidden rounded-3xl border border-sky-400/20 bg-[#080d1d]/95 shadow-2xl shadow-indigo-950/35 backdrop-blur-xl"
       >
         {/* Title Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/90 px-4 py-3">
           <div className="flex items-center gap-2.5">
             <div className="flex gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-400/80" />
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-400/85" />
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400/85" />
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/85" />
             </div>
             <span className="ml-1 font-mono text-xs font-semibold text-slate-300">
               {activeOs === 'linux'
-                ? `student@stdcodeway: ${currentSession.cwd} — bash`
-                : `Command Prompt — ${currentSession.cwd}`}
+                ? `student@stdcodeway: ${currentSession.cwd} — ${activeRuntime === 'os' ? 'bash' : RUNTIME_FILES[activeRuntime]}`
+                : `Command Prompt — ${currentSession.cwd} (${activeRuntime === 'os' ? 'CMD' : RUNTIME_FILES[activeRuntime]})`}
             </span>
           </div>
           <div className="flex items-center gap-3 text-[11px] text-slate-400">
-            <span className="hidden sm:inline">↑↓ History</span>
-            <span className="hidden sm:inline">Tab Apply AI Fix</span>
-            <span className="hidden sm:inline">Ctrl+L Clear</span>
-            <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">
-              {activeOs === 'linux' ? 'POSIX Virtual FS' : 'NTFS Virtual FS'}
+            {activeRuntime === 'os' ? (
+              <>
+                <span className="hidden sm:inline">↑↓ History</span>
+                <span className="hidden sm:inline">Tab Apply AI Fix</span>
+                <span className="hidden sm:inline">Ctrl+L Clear</span>
+              </>
+            ) : (
+              <span className="hidden sm:inline">Ctrl+Enter Run Code</span>
+            )}
+            <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-sky-300">
+              {activeOs === 'linux' ? 'Linux' : 'Windows'} • {activeRuntime === 'os' ? 'Virtual FS' : activeRuntimeLabel}
             </span>
           </div>
         </div>
 
+        {/* Language Runtime Code Editor Panel (shown when a language runtime is selected) */}
+        {activeRuntime !== 'os' && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="border-b border-slate-800/90 bg-[#0b1227]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 px-4 py-2.5">
+              <div className="flex items-center gap-2 font-mono text-xs text-slate-300">
+                <span
+                  className={`font-bold ${activeOs === 'linux' ? 'text-emerald-400' : 'text-sky-400'}`}
+                >
+                  {promptText}
+                </span>
+                <span className="text-pink-300">{getRuntimeShellCmd(activeOs, activeRuntime)}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {runtimeValidation.ok ? (
+                  <span className="hidden items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 sm:inline-flex">
+                    <ShieldCheck className="h-3 w-3" />
+                    Syntax OK
+                  </span>
+                ) : (
+                  <span className="hidden items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 sm:inline-flex">
+                    <AlertTriangle className="h-3 w-3" />
+                    Error L{runtimeValidation.error.line}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRuntimeCode((prev) => ({
+                      ...prev,
+                      [activeRuntime]: PLAYGROUND_TEMPLATES[activeRuntime].tiers.basics.code,
+                    }));
+                    setRuntimeError(null);
+                    setWebPreviewDoc('');
+                  }}
+                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-800"
+                >
+                  Reset
+                </button>
+                <button
+                  id="terminal-runtime-run-btn"
+                  type="button"
+                  onClick={runRuntimeCode}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-1 text-xs font-bold text-white shadow-sm shadow-emerald-500/25 transition-transform hover:-translate-y-0.5"
+                >
+                  <Play className="h-3 w-3 fill-current" />
+                  Run in {activeOs === 'linux' ? 'Linux' : 'Windows'}
+                </button>
+              </div>
+            </div>
+
+            <div className="relative flex h-[210px]">
+              <div
+                ref={editorGutterRef}
+                aria-hidden="true"
+                className="w-10 shrink-0 select-none overflow-hidden border-r border-slate-800 bg-slate-950/60 py-3 text-right font-mono text-xs leading-relaxed text-slate-600"
+              >
+                {activeCodeLines.map((_, idx) => {
+                  const ln = idx + 1;
+                  const isErr = runtimeError?.line === ln;
+                  return (
+                    <div
+                      key={ln}
+                      className={`h-[1.625em] pr-2 ${isErr ? 'bg-rose-500/25 font-bold text-rose-300' : ''}`}
+                    >
+                      {ln}
+                    </div>
+                  );
+                })}
+              </div>
+              <textarea
+                ref={editorTextRef}
+                id="terminal-runtime-editor"
+                aria-label={`${activeRuntimeLabel} code inside ${activeOs} terminal`}
+                value={activeCode}
+                wrap="off"
+                spellCheck={false}
+                onScroll={() => {
+                  if (editorGutterRef.current && editorTextRef.current) {
+                    editorGutterRef.current.scrollTop = editorTextRef.current.scrollTop;
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    runRuntimeCode();
+                  }
+                }}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: v }));
+                  if (runtimeError) setRuntimeError(null);
+                }}
+                className="code-input custom-scroll h-full flex-1 resize-none overflow-auto bg-transparent px-4 py-3 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none sm:text-sm"
+              />
+            </div>
+          </div>
+        )}
+
         {/* Output Buffer + Active Prompt */}
-        <div className="custom-scroll min-h-[380px] max-h-[540px] overflow-y-auto p-4 font-mono text-xs leading-relaxed sm:p-6 sm:text-sm">
+        <div className="custom-scroll min-h-[260px] max-h-[480px] overflow-y-auto p-4 font-mono text-xs leading-relaxed sm:p-6 sm:text-sm">
           <div className="space-y-2.5">
             {currentLogs.map((entry) => {
               if (entry.type === 'system') {
@@ -476,122 +894,162 @@ export default function Terminal() {
             })}
           </div>
 
-          {/* Active Prompt Line */}
-          <div className="mt-4 flex flex-wrap items-center gap-x-2">
-            <label
-              htmlFor="terminal-command-input"
-              className={`shrink-0 font-bold select-none ${
-                activeOs === 'linux' ? 'text-emerald-400' : 'text-sky-400'
-              }`}
-            >
-              {promptText}
-            </label>
-            <div className="relative flex min-w-[160px] flex-1 items-center">
-              <input
-                ref={inputRef}
-                id="terminal-command-input"
-                type="text"
-                value={input}
-                onChange={(e) => {
-                  setInput(e.target.value);
-                  setAssistantDismissedFor('');
-                }}
-                onKeyDown={handleKeyDown}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                placeholder={
-                  activeOs === 'linux'
-                    ? 'Type a Bash command (e.g. ls -la, try "dir" to test AI Bot)...'
-                    : 'Type a CMD command (e.g. dir, try "ls" to test AI Bot)...'
-                }
-                className="w-full bg-transparent font-mono text-xs text-white placeholder-slate-600 caret-emerald-400 focus:outline-none sm:text-sm"
+          {/* Animated Error Blast Panel when a runtime snippet fails */}
+          {runtimeError && activeRuntime !== 'os' && (
+            <div className="mt-4">
+              <ErrorBlastDiagnostic
+                panelId="terminal-error-panel"
+                error={runtimeError}
+                languageLabel={activeRuntimeLabel}
+                blastKey={`term-${activeRuntime}-${blastSeq}-${runtimeError.line}-${runtimeError.column}`}
               />
-              <button
-                id="terminal-run-btn"
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  runCommand(input);
-                }}
-                aria-label="Run command"
-                className="ml-2 inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-700 hover:text-white"
-              >
-                <CornerDownLeft className="h-3 w-3" />
-                <span className="hidden sm:inline">Run</span>
-              </button>
-            </div>
-          </div>
-
-          {/* LIVE INLINE AI ASSISTANT BOT — Right below the active input line */}
-          {assistantHint && hintTheme && (
-            <div
-              id="terminal-ai-assistant"
-              role="status"
-              aria-live="polite"
-              onClick={(e) => e.stopPropagation()}
-              className={`animate-fade-up mt-3 rounded-2xl border p-3.5 text-xs shadow-lg backdrop-blur-sm ${hintTheme.classes}`}
-            >
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-bold text-white">
-                      <Bot className="h-4 w-4 text-emerald-400" />
-                      AI Command Assistant
-                    </span>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${hintTheme.badge}`}>
-                      {hintTheme.label}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 leading-relaxed text-slate-200">
-                    {assistantHint.reason}
-                  </p>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-semibold text-slate-400">Suggested:</span>
-                    <code className="rounded-lg border border-emerald-500/30 bg-[#0A0F1D] px-2.5 py-1 font-mono text-xs font-bold text-emerald-300">
-                      {assistantHint.suggestion}
-                    </code>
-                    {assistantHint.tip && (
-                      <span className="hidden items-center gap-1 text-[11px] text-slate-400 md:inline-flex">
-                        <Lightbulb className="h-3 w-3 text-amber-400" />
-                        {assistantHint.tip}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    id="ai-apply-fix-btn"
-                    type="button"
-                    onClick={applySuggestion}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-500"
-                  >
-                    <Wand2 className="h-3.5 w-3.5" />
-                    <span>Apply Fix</span>
-                    <kbd className="ml-0.5 rounded bg-emerald-700/80 px-1.5 py-0.5 font-mono text-[10px]">
-                      Tab
-                    </kbd>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAssistantDismissedFor(input)}
-                    className="rounded-xl border border-slate-700 px-2.5 py-2 text-[11px] font-semibold text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200"
-                  >
-                    Ignore
-                  </button>
-                </div>
-              </div>
             </div>
           )}
 
-          {/* Compact Ready State Indicator when input is empty or valid */}
-          {!assistantHint && input.trim().length > 0 && (
-            <div className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] text-emerald-400/80">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Syntax looks valid for {activeOs === 'linux' ? 'Linux Bash' : 'Windows CMD'} — press Enter to run.</span>
+          {/* Live HTML/CSS Preview rendered cleanly inside Terminal when valid */}
+          {webPreviewDoc && (activeRuntime === 'html' || activeRuntime === 'css') && !runtimeError && (
+            <div className="mt-4 overflow-hidden rounded-2xl border border-sky-400/30 bg-white">
+              <div className="bg-slate-900 px-3 py-1.5 font-mono text-[11px] text-sky-300">
+                Live {activeRuntime.toUpperCase()} Preview ({activeOs === 'linux' ? 'Linux' : 'Windows'} session)
+              </div>
+              <iframe
+                title={`Terminal ${activeRuntime} preview`}
+                srcDoc={webPreviewDoc}
+                sandbox="allow-scripts"
+                className="h-[220px] w-full border-0 bg-white"
+              />
             </div>
+          )}
+
+          {/* Active Prompt Line (shown in OS Commands mode) */}
+          {activeRuntime === 'os' && (
+            <>
+              <div className="mt-4 flex flex-wrap items-center gap-x-2">
+                <label
+                  htmlFor="terminal-command-input"
+                  className={`shrink-0 font-bold select-none ${
+                    activeOs === 'linux' ? 'text-emerald-400' : 'text-sky-400'
+                  }`}
+                >
+                  {promptText}
+                </label>
+                <div className="relative flex min-w-[160px] flex-1 items-center">
+                  <input
+                    ref={inputRef}
+                    id="terminal-command-input"
+                    type="text"
+                    value={input}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      setAssistantDismissedFor('');
+                    }}
+                    onKeyDown={handleKeyDown}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    placeholder={
+                      activeOs === 'linux'
+                        ? 'Type a Bash command (e.g. ls -la, try "dir" to test AI Bot)...'
+                        : 'Type a CMD command (e.g. dir, try "ls" to test AI Bot)...'
+                    }
+                    className="w-full bg-transparent font-mono text-xs text-white placeholder-slate-600 caret-emerald-400 focus:outline-none sm:text-sm"
+                  />
+                  <button
+                    id="terminal-run-btn"
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      runCommand(input);
+                    }}
+                    aria-label="Run command"
+                    className="ml-2 inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-700 hover:text-white"
+                  >
+                    <CornerDownLeft className="h-3 w-3" />
+                    <span className="hidden sm:inline">Run</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* LIVE INLINE AI ASSISTANT BOT */}
+              {assistantHint && hintTheme && (
+                <div
+                  id="terminal-ai-assistant"
+                  role="status"
+                  aria-live="polite"
+                  onClick={(e) => e.stopPropagation()}
+                  className={`animate-fade-up mt-3 rounded-2xl border p-3.5 text-xs shadow-lg backdrop-blur-sm ${hintTheme.classes}`}
+                >
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-white">
+                          <Bot className="h-4 w-4 text-emerald-400" />
+                          AI Command Assistant
+                        </span>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${hintTheme.badge}`}>
+                          {hintTheme.label}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 leading-relaxed text-slate-200">
+                        {assistantHint.reason}
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-semibold text-slate-400">Suggested:</span>
+                        <code className="rounded-lg border border-emerald-500/30 bg-[#0A0F1D] px-2.5 py-1 font-mono text-xs font-bold text-emerald-300">
+                          {assistantHint.suggestion}
+                        </code>
+                        {assistantHint.tip && (
+                          <span className="hidden items-center gap-1 text-[11px] text-slate-400 md:inline-flex">
+                            <Lightbulb className="h-3 w-3 text-amber-400" />
+                            {assistantHint.tip}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        id="ai-apply-fix-btn"
+                        type="button"
+                        onClick={applySuggestion}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-500"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" />
+                        <span>Apply Fix</span>
+                        <kbd className="ml-0.5 rounded bg-emerald-700/80 px-1.5 py-0.5 font-mono text-[10px]">
+                          Tab
+                        </kbd>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAssistantDismissedFor(input)}
+                        className="rounded-xl border border-slate-700 px-2.5 py-2 text-[11px] font-semibold text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200"
+                      >
+                        Ignore
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!assistantHint && input.trim().length > 0 && (
+                <div className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] text-emerald-400/80">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Syntax looks valid for {activeOs === 'linux' ? 'Linux Bash' : 'Windows CMD'} — press Enter to run.</span>
+                </div>
+              )}
+            </>
+          )}
+
+          {nodeSandbox.runId > 0 && (
+            <iframe
+              key={nodeSandbox.runId}
+              title="Node.js execution sandbox"
+              srcDoc={nodeSandbox.srcDoc}
+              sandbox="allow-scripts"
+              className="hidden"
+            />
           )}
 
           <div ref={scrollEndRef} />
@@ -599,29 +1057,31 @@ export default function Terminal() {
       </div>
 
       {/* Quick Practice Commands */}
-      <div className="mt-6 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 font-display text-sm font-bold text-slate-900 dark:text-white">
-            <Sparkles className="h-4 w-4 text-blue-500" />
-            Quick Practice Commands ({activeOs === 'linux' ? 'Linux Bash' : 'Windows CMD'})
-          </h2>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Click any command to load &amp; run immediately
-          </span>
+      {activeRuntime === 'os' && (
+        <div className="glass-panel mt-6 rounded-3xl p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-display text-sm font-bold text-slate-900 dark:text-white">
+              <Sparkles className="h-4 w-4 text-sky-500" />
+              Quick Practice Commands ({activeOs === 'linux' ? 'Linux Bash' : 'Windows CMD'})
+            </h2>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Click any command to load &amp; run immediately
+            </span>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {QUICK_COMMANDS[activeOs].map((cmd) => (
+              <button
+                key={cmd}
+                type="button"
+                onClick={() => runCommand(cmd)}
+                className="rounded-xl border border-slate-200/80 bg-white/80 px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 transition-all hover:-translate-y-0.5 hover:border-sky-400 hover:text-sky-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-pink-400/60 dark:hover:text-pink-300"
+              >
+                {cmd}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {QUICK_COMMANDS[activeOs].map((cmd) => (
-            <button
-              key={cmd}
-              type="button"
-              onClick={() => runCommand(cmd)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 transition-all hover:-translate-y-0.5 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-400/60 dark:hover:text-blue-300"
-            >
-              {cmd}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

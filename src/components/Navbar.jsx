@@ -47,12 +47,12 @@ export default function Navbar() {
   const linkClass = ({ isActive }) =>
     `inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 lg:px-3 ${
       isActive
-        ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25 dark:bg-blue-500'
-        : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white'
+        ? 'bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 text-white shadow-md shadow-sky-500/25 ring-1 ring-white/25 dark:from-sky-500 dark:via-blue-500 dark:to-pink-500/90'
+        : 'text-slate-600 hover:bg-white/75 hover:text-slate-900 hover:ring-1 hover:ring-sky-400/25 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white dark:hover:ring-sky-400/25'
     }`;
 
   return (
-    <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl transition-colors duration-300 dark:border-slate-800/80 dark:bg-slate-950/90">
+    <header className="anime-nav-glow sticky top-0 z-50 border-b border-white/60 bg-white/75 backdrop-blur-xl transition-colors duration-300 dark:border-sky-400/15 dark:bg-[#090f22]/78">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         {/* Brand */}
         <Link
@@ -61,11 +61,11 @@ export default function Navbar() {
           onClick={() => setOpen(false)}
           className="group inline-flex shrink-0 items-center gap-2.5 focus:outline-none"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-violet-600 to-emerald-500 text-white shadow-md shadow-blue-600/20 transition-transform duration-300 group-hover:scale-105 group-hover:rotate-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-pink-500 text-white shadow-md shadow-sky-500/25 ring-1 ring-white/30 transition-transform duration-300 group-hover:scale-105 group-hover:rotate-3">
             <Code2 className="h-5 w-5" />
           </span>
           <span className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
-            std<span className="text-blue-600 dark:text-blue-400">code</span>way
+            std<span className="bg-gradient-to-r from-sky-500 to-pink-500 bg-clip-text text-transparent">code</span>way
           </span>
         </Link>
 

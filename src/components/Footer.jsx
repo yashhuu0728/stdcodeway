@@ -15,17 +15,17 @@ const CURRENT_YEAR = new Date().getFullYear();
 
 export default function Footer() {
   return (
-    <footer className="mt-20 border-t border-slate-200/80 bg-white transition-colors duration-300 dark:border-slate-800/80 dark:bg-[#0D1526]">
+    <footer className="mt-20 border-t border-white/60 bg-white/70 backdrop-blur-xl transition-colors duration-300 dark:border-sky-400/15 dark:bg-[#080e20]/78">
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           {/* Brand Column */}
           <div className="md:col-span-5">
             <Link to="/" className="inline-flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-violet-600 to-emerald-500 text-white shadow-sm">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 via-indigo-500 to-pink-500 text-white shadow-sm ring-1 ring-white/25">
                 <Code2 className="h-5 w-5" />
               </span>
               <span className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
-                std<span className="text-blue-600 dark:text-blue-400">code</span>way
+                std<span className="bg-gradient-to-r from-sky-500 to-pink-500 bg-clip-text text-transparent">code</span>way
               </span>
             </Link>
             <p className="mt-4 max-w-sm text-sm leading-relaxed text-slate-600 dark:text-slate-400">
