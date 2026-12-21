@@ -26,6 +26,7 @@ import {
   executeTerminalCommand,
 } from '../utils/terminalEngine';
 import { analyzeTerminalInput } from '../utils/terminalAssistant';
+import { analyzeCodeInput } from '../utils/codeAssistant';
 
 const RUNTIME_TABS = [
   { id: 'os', label: 'OS Commands' },
@@ -47,6 +48,86 @@ const RUNTIME_FILES = {
   html: 'index.html',
   css: 'styles.css',
 };
+
+const EMPTY_RUNTIME_CODE = {
+  c: '',
+  cpp: '',
+  java: '',
+  python: '',
+  javascript: '',
+  html: '',
+  css: '',
+};
+
+const RUNTIME_PLACEHOLDERS = {
+  c: 'Start typing C code from scratch (e.g. #include <stdio.h>)',
+  cpp: 'Start typing C++ code from scratch (e.g. #include <iostream>)',
+  java: 'Start typing Java code from scratch (e.g. public class Main { ... })',
+  python: 'Start typing Python code from scratch (e.g. print("Hello, World!"))',
+  javascript: 'Start typing JavaScript code from scratch (e.g. console.log("Hello!"))',
+  html: 'Start typing HTML from scratch (e.g. <h1>Hello, World!</h1>)',
+  css: 'Start typing CSS from scratch (e.g. body { color: #38bdf8; })',
+};
+
+const CODE_ASSISTANT_BADGE = {
+  typo: {
+    label: 'Typo Detected',
+    classes: 'border-rose-400/40 bg-rose-500/10 text-rose-100',
+    badge: 'bg-rose-500/20 text-rose-300',
+  },
+  tag: {
+    label: 'HTML Tag Issue',
+    classes: 'border-rose-400/40 bg-rose-500/10 text-rose-100',
+    badge: 'bg-rose-500/20 text-rose-300',
+  },
+  lookalike: {
+    label: 'Lookalike Char',
+    classes: 'border-amber-400/40 bg-amber-500/10 text-amber-100',
+    badge: 'bg-amber-500/20 text-amber-300',
+  },
+  bracket: {
+    label: 'Bracket Mismatch',
+    classes: 'border-amber-400/40 bg-amber-500/10 text-amber-100',
+    badge: 'bg-amber-500/20 text-amber-300',
+  },
+  semicolon: {
+    label: 'Missing Semicolon',
+    classes: 'border-sky-400/40 bg-sky-500/10 text-sky-100',
+    badge: 'bg-sky-500/20 text-sky-300',
+  },
+  indent: {
+    label: 'Indentation',
+    classes: 'border-sky-400/40 bg-sky-500/10 text-sky-100',
+    badge: 'bg-sky-500/20 text-sky-300',
+  },
+  convention: {
+    label: 'Convention',
+    classes: 'border-sky-400/40 bg-sky-500/10 text-sky-100',
+    badge: 'bg-sky-500/20 text-sky-300',
+  },
+  syntax: {
+    label: 'Syntax Issue',
+    classes: 'border-rose-400/40 bg-rose-500/10 text-rose-100',
+    badge: 'bg-rose-500/20 text-rose-300',
+  },
+};
+
+function renderFormattedText(text) {
+  if (!text) return null;
+  const parts = String(text).split(/(`[^`]+`)/g);
+  return parts.map((part, idx) =>
+    part.startsWith('`') && part.endsWith('`') ? (
+      <code
+        key={idx}
+        className="rounded bg-slate-900/90 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white"
+      >
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      <span key={idx}>{part}</span>
+    )
+  );
+}
 
 function getRuntimeShellCmd(os, runtime) {
   if (runtime === 'c') {
@@ -215,15 +296,7 @@ export default function Terminal() {
     linux: [makeWelcomeEntry('linux')],
     windows: [makeWelcomeEntry('windows')],
   }));
-  const [runtimeCode, setRuntimeCode] = useState(() => ({
-    c: PLAYGROUND_TEMPLATES.c.tiers.basics.code,
-    cpp: PLAYGROUND_TEMPLATES.cpp.tiers.basics.code,
-    java: PLAYGROUND_TEMPLATES.java.tiers.basics.code,
-    python: PLAYGROUND_TEMPLATES.python.tiers.basics.code,
-    javascript: PLAYGROUND_TEMPLATES.javascript.tiers.basics.code,
-    html: PLAYGROUND_TEMPLATES.html.tiers.basics.code,
-    css: PLAYGROUND_TEMPLATES.css.tiers.basics.code,
-  }));
+  const [runtimeCode, setRuntimeCode] = useState(() => ({ ...EMPTY_RUNTIME_CODE }));
   const [runtimeError, setRuntimeError] = useState(null);
   const [blastSeq, setBlastSeq] = useState(0);
   const [webPreviewDoc, setWebPreviewDoc] = useState('');
@@ -232,6 +305,7 @@ export default function Terminal() {
   const [input, setInput] = useState(incomingCmd);
   const [historyCursor, setHistoryCursor] = useState(-1);
   const [assistantDismissedFor, setAssistantDismissedFor] = useState('');
+  const [codeAssistantDismissedFor, setCodeAssistantDismissedFor] = useState('');
 
   const inputRef = useRef(null);
   const scrollEndRef = useRef(null);
@@ -261,6 +335,16 @@ export default function Terminal() {
     if (activeRuntime === 'os') return { ok: true, error: null };
     return validateCodeStrict(activeRuntime, activeCode);
   }, [activeRuntime, activeCode]);
+
+  const codeAssistantHint = useMemo(() => {
+    if (activeRuntime === 'os' || !activeCode.trim()) return null;
+    if (codeAssistantDismissedFor === `${activeRuntime}::${activeCode}`) return null;
+    return analyzeCodeInput(activeRuntime, activeCode);
+  }, [activeRuntime, activeCode, codeAssistantDismissedFor]);
+
+  const codeHintTheme = codeAssistantHint
+    ? CODE_ASSISTANT_BADGE[codeAssistantHint.kind] || CODE_ASSISTANT_BADGE.syntax
+    : null;
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -329,6 +413,7 @@ export default function Terminal() {
     setSearchParams({ os });
     setHistoryCursor(-1);
     setAssistantDismissedFor('');
+    setCodeAssistantDismissedFor('');
     setRuntimeError(null);
     setWebPreviewDoc('');
     if (os === 'linux') {
@@ -348,9 +433,29 @@ export default function Terminal() {
     setActiveRuntime(rt);
     setRuntimeError(null);
     setWebPreviewDoc('');
+    setCodeAssistantDismissedFor('');
     if (rt === 'os') {
       setTimeout(() => inputRef.current?.focus(), 50);
+    } else {
+      setTimeout(() => editorTextRef.current?.focus(), 50);
     }
+  };
+
+  const applyCodeSuggestion = () => {
+    if (!codeAssistantHint?.fixedCode) return;
+    const nextCode = codeAssistantHint.fixedCode;
+    const nextCursor = codeAssistantHint.cursorOffset;
+    setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: nextCode }));
+    setRuntimeError(null);
+    setCodeAssistantDismissedFor('');
+    setTimeout(() => {
+      const el = editorTextRef.current;
+      if (!el) return;
+      el.focus();
+      if (typeof nextCursor === 'number') {
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    }, 0);
   };
 
   const applySuggestion = () => {
@@ -421,6 +526,32 @@ export default function Terminal() {
   const runRuntimeCode = () => {
     const shellCmd = getRuntimeShellCmd(activeOs, activeRuntime);
     const entryId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    if (!activeCode.trim()) {
+      setWebPreviewDoc('');
+      setBlastSeq((n) => n + 1);
+      setRuntimeError({
+        line: 1,
+        column: 1,
+        token: '',
+        codeLine: '',
+        kind: 'EmptyError',
+        message: 'The editor is blank.',
+        hint: `Write some ${activeRuntimeLabel} code from scratch before running.`,
+      });
+      setLogs((prev) => ({
+        ...prev,
+        [activeOs]: [
+          ...prev[activeOs],
+          { id: `${entryId}-cmd`, type: 'cmd', prompt: promptText, text: shellCmd },
+          {
+            id: `${entryId}-err`,
+            type: 'stderr',
+            text: `✖ Halted [EmptyError]: The ${activeRuntimeLabel} editor is blank. Write code from scratch before running.`,
+          },
+        ],
+      }));
+      return;
+    }
     const validation = validateCodeStrict(activeRuntime, activeCode);
 
     if (!validation.ok) {
@@ -755,7 +886,10 @@ export default function Terminal() {
                 <span className="hidden sm:inline">Ctrl+L Clear</span>
               </>
             ) : (
-              <span className="hidden sm:inline">Ctrl+Enter Run Code</span>
+              <>
+                <span className="hidden sm:inline">Tab Apply AI Fix</span>
+                <span className="hidden sm:inline">Ctrl+Enter Run Code</span>
+              </>
             )}
             <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-sky-300">
               {activeOs === 'linux' ? 'Linux' : 'Windows'} • {activeRuntime === 'os' ? 'Virtual FS' : activeRuntimeLabel}
@@ -779,10 +913,20 @@ export default function Terminal() {
                 <span className="text-pink-300">{getRuntimeShellCmd(activeOs, activeRuntime)}</span>
               </div>
               <div className="flex items-center gap-2">
-                {runtimeValidation.ok ? (
+                {!activeCode.trim() ? (
+                  <span className="hidden items-center gap-1 rounded-full bg-slate-800/90 px-2.5 py-0.5 text-[11px] font-semibold text-slate-400 sm:inline-flex">
+                    <Bot className="h-3 w-3 text-emerald-400" />
+                    Blank • Ready
+                  </span>
+                ) : !codeAssistantHint && runtimeValidation.ok ? (
                   <span className="hidden items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 sm:inline-flex">
                     <ShieldCheck className="h-3 w-3" />
                     Syntax OK
+                  </span>
+                ) : codeAssistantHint ? (
+                  <span className="hidden items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 sm:inline-flex">
+                    <AlertTriangle className="h-3 w-3" />
+                    Issue L{codeAssistantHint.line}
                   </span>
                 ) : (
                   <span className="hidden items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 sm:inline-flex">
@@ -791,14 +935,17 @@ export default function Terminal() {
                   </span>
                 )}
                 <button
+                  id="terminal-runtime-reset-btn"
                   type="button"
                   onClick={() => {
                     setRuntimeCode((prev) => ({
                       ...prev,
-                      [activeRuntime]: PLAYGROUND_TEMPLATES[activeRuntime].tiers.basics.code,
+                      [activeRuntime]: '',
                     }));
                     setRuntimeError(null);
                     setWebPreviewDoc('');
+                    setCodeAssistantDismissedFor('');
+                    editorTextRef.current?.focus();
                   }}
                   className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-800"
                 >
@@ -824,7 +971,8 @@ export default function Terminal() {
               >
                 {activeCodeLines.map((_, idx) => {
                   const ln = idx + 1;
-                  const isErr = runtimeError?.line === ln;
+                  const isErr =
+                    runtimeError?.line === ln || codeAssistantHint?.line === ln;
                   return (
                     <div
                       key={ln}
@@ -842,6 +990,13 @@ export default function Terminal() {
                 value={activeCode}
                 wrap="off"
                 spellCheck={false}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                placeholder={
+                  RUNTIME_PLACEHOLDERS[activeRuntime] ||
+                  'Start typing code from scratch...'
+                }
                 onScroll={() => {
                   if (editorGutterRef.current && editorTextRef.current) {
                     editorGutterRef.current.scrollTop = editorTextRef.current.scrollTop;
@@ -851,16 +1006,121 @@ export default function Terminal() {
                   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                     e.preventDefault();
                     runRuntimeCode();
+                    return;
+                  }
+                  if (e.key === 'Tab' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (codeAssistantHint?.fixedCode) {
+                      applyCodeSuggestion();
+                      return;
+                    }
+                    // Insert 2 spaces when no active AI fix is waiting
+                    const el = e.currentTarget;
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    const nextVal = `${activeCode.slice(0, start)}  ${activeCode.slice(end)}`;
+                    setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: nextVal }));
+                    setTimeout(() => {
+                      el.setSelectionRange(start + 2, start + 2);
+                    }, 0);
                   }
                 }}
                 onChange={(e) => {
                   const v = e.target.value;
                   setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: v }));
                   if (runtimeError) setRuntimeError(null);
+                  setCodeAssistantDismissedFor('');
                 }}
-                className="code-input custom-scroll h-full flex-1 resize-none overflow-auto bg-transparent px-4 py-3 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none sm:text-sm"
+                className="code-input custom-scroll h-full flex-1 resize-none overflow-auto bg-transparent px-4 py-3 font-mono text-xs leading-relaxed text-slate-100 placeholder:text-slate-600 focus:outline-none sm:text-sm"
               />
             </div>
+
+            {/* LIVE INLINE AI CODE ASSISTANT BOT (ALL LANGUAGES) */}
+            {codeAssistantHint && codeHintTheme && (
+              <div
+                id="terminal-code-ai-assistant"
+                role="status"
+                aria-live="polite"
+                className="border-t border-slate-800/80 px-3 py-2.5 sm:px-4"
+              >
+                <div
+                  className={`animate-fade-up rounded-2xl border p-3 text-xs shadow-lg backdrop-blur-sm sm:p-3.5 ${codeHintTheme.classes}`}
+                >
+                  <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-white">
+                          <Bot className="h-4 w-4 text-emerald-400" />
+                          AI Code Assistant
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${codeHintTheme.badge}`}
+                        >
+                          {codeHintTheme.label}
+                        </span>
+                        <span className="rounded-full bg-slate-900/70 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                          L{codeAssistantHint.line}:C{codeAssistantHint.column}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 leading-relaxed text-slate-200">
+                        {renderFormattedText(codeAssistantHint.reason)}
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          Suggested:
+                        </span>
+                        <code className="max-w-full overflow-x-auto break-all rounded-lg border border-emerald-500/30 bg-[#0A0F1D] px-2.5 py-1 font-mono text-xs font-bold text-emerald-300">
+                          {codeAssistantHint.suggestion}
+                        </code>
+                        {codeAssistantHint.tip && (
+                          <span className="hidden items-center gap-1 text-[11px] text-slate-400 md:inline-flex">
+                            <Lightbulb className="h-3 w-3 shrink-0 text-amber-400" />
+                            {renderFormattedText(codeAssistantHint.tip)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {codeAssistantHint.fixedCode && (
+                        <button
+                          id="code-ai-apply-fix-btn"
+                          type="button"
+                          onClick={applyCodeSuggestion}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-500"
+                        >
+                          <Wand2 className="h-3.5 w-3.5" />
+                          <span>{codeAssistantHint.fixLabel || 'Apply Fix'}</span>
+                          <kbd className="ml-0.5 rounded bg-emerald-700/80 px-1.5 py-0.5 font-mono text-[10px]">
+                            Tab
+                          </kbd>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCodeAssistantDismissedFor(
+                            `${activeRuntime}::${activeCode}`
+                          )
+                        }
+                        className="rounded-xl border border-slate-700 px-2.5 py-2 text-[11px] font-semibold text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200"
+                      >
+                        Ignore
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {!codeAssistantHint && activeCode.trim().length > 0 && runtimeValidation.ok && (
+              <div className="flex items-center gap-1.5 border-t border-slate-800/70 px-4 py-2 text-[11px] text-emerald-400/85">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Syntax looks valid for {activeRuntimeLabel} — press Ctrl+Enter or click Run.
+                </span>
+              </div>
+            )}
           </div>
         )}
 
