@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import CodeBreakdown from '../components/CodeBreakdown';
 import ErrorBlastDiagnostic from '../components/ErrorBlastDiagnostic';
+import LiveCodeEditor from '../components/ide/LiveCodeEditor';
 import {
   PLAYGROUND_TEMPLATES,
   TEMPLATE_TIERS,
@@ -112,10 +113,6 @@ export default function Playground() {
   const [blastSeq, setBlastSeq] = useState(0);
   const [copied, setCopied] = useState(false);
 
-  const gutterRef = useRef(null);
-  const textareaRef = useRef(null);
-  const highlightRef = useRef(null);
-
   const { recordPlaygroundRun } = useProgress();
   const template = PLAYGROUND_TEMPLATES[activeLang];
   const activeTier = tierByLang[activeLang] || 'basics';
@@ -190,16 +187,6 @@ export default function Playground() {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [jsSandbox.runId, codeLines]);
-
-  const syncScroll = () => {
-    const top = textareaRef.current?.scrollTop || 0;
-    const left = textareaRef.current?.scrollLeft || 0;
-    if (gutterRef.current) gutterRef.current.scrollTop = top;
-    if (highlightRef.current) {
-      highlightRef.current.scrollTop = top;
-      highlightRef.current.scrollLeft = left;
-    }
-  };
 
   const handleLangChange = (langKey) => {
     setActiveLang(langKey);
@@ -454,76 +441,25 @@ export default function Playground() {
             )}
           </div>
 
-          <div className="relative flex h-[372px] bg-[#0F172A]">
-            {/* Line Number Gutter */}
-            <div
-              ref={gutterRef}
-              aria-hidden="true"
-              className="w-11 shrink-0 select-none overflow-hidden border-r border-slate-800 bg-slate-950/60 py-5 text-right font-mono text-sm leading-relaxed text-slate-600"
-            >
-              {codeLines.map((_, idx) => {
-                const lineNum = idx + 1;
-                const isErr = errorLineNum === lineNum;
-                return (
-                  <div
-                    key={lineNum}
-                    className={`h-[1.625em] pr-2.5 ${
-                      isErr
-                        ? 'bg-rose-500/25 font-bold text-rose-300'
-                        : ''
-                    }`}
-                  >
-                    {lineNum}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Editor Wrapper with Synchronized Offending Line Highlight */}
-            <div className="relative flex-1 overflow-hidden">
-              <div
-                ref={highlightRef}
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 overflow-hidden py-5 font-mono text-sm leading-relaxed"
-              >
-                {codeLines.map((_, idx) => {
-                  const lineNum = idx + 1;
-                  const isErr = errorLineNum === lineNum;
-                  return (
-                    <div
-                      key={lineNum}
-                      className={`h-[1.625em] w-full ${
-                        isErr
-                          ? 'border-l-2 border-rose-400 bg-rose-500/18'
-                          : ''
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-
-              <textarea
-                ref={textareaRef}
-                id="playground-code-editor"
-                aria-label={`${template.label} code editor`}
-                value={code}
-                wrap="off"
-                onScroll={syncScroll}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setCodeByKey((prev) => ({
-                    ...prev,
-                    [codeKey]: val,
-                  }));
-                  if (consoleResult && !consoleResult.ok) {
-                    setConsoleResult(null);
-                  }
-                }}
-                spellCheck={false}
-                className="code-input custom-scroll relative z-10 h-full w-full resize-none overflow-auto bg-transparent px-4 py-5 text-sm leading-relaxed text-slate-100 focus:outline-none"
-              />
-            </div>
-          </div>
+          <LiveCodeEditor
+            id="playground-code-editor"
+            language={activeLang}
+            languageLabel={template.label}
+            value={code}
+            heightClass="h-[340px]"
+            errorLineOverride={errorLineNum}
+            ariaLabel={`${template.label} code editor`}
+            onRun={handleRun}
+            onChange={(val) => {
+              setCodeByKey((prev) => ({
+                ...prev,
+                [codeKey]: val,
+              }));
+              if (consoleResult && !consoleResult.ok) {
+                setConsoleResult(null);
+              }
+            }}
+          />
         </div>
 
         {/* Interactive Code Breakdown Panel */}

@@ -359,6 +359,12 @@ export default function Progress() {
             </h3>
             <ul className="mt-4 divide-y divide-slate-100 text-sm dark:divide-slate-800">
               <li className="flex items-center justify-between py-2.5">
+                <span className="text-slate-600 dark:text-slate-300">Code Fixer Lab</span>
+                <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
+                  {gameHighScores.codeFixer || 0} pts
+                </span>
+              </li>
+              <li className="flex items-center justify-between py-2.5">
                 <span className="text-slate-600 dark:text-slate-300">Bug Hunter Arcade</span>
                 <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
                   {gameHighScores.bugHunterArcade || 0} pts

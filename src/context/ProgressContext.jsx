@@ -90,6 +90,7 @@ const DEFAULT_STATE = {
   studentName: '',
   playgroundRuns: 0,
   gameHighScores: {
+    codeFixer: 0,
     bugHunterArcade: 0,
     logicVisualizer: 0,
     quiz: 0,

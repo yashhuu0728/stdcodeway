@@ -3,6 +3,7 @@ import {
   Award,
   Bug,
   CheckCircle2,
+  Code2,
   Cpu,
   Flame,
   Gamepad2,
@@ -18,11 +19,13 @@ import {
   Zap,
 } from 'lucide-react';
 import BugHunterArcadeGame from '../components/games/BugHunterArcadeGame';
+import CodeFixerGame from '../components/games/CodeFixerGame';
 import ConfettiCanvas from '../components/games/ConfettiCanvas';
 import FlexboxFrogGame from '../components/games/FlexboxFrogGame';
 import LogicVisualizerGame from '../components/games/LogicVisualizerGame';
 import OutputPredictorGame from '../components/games/OutputPredictorGame';
 import XpPopLayer from '../components/games/XpPopLayer';
+import LiveCodeEditor from '../components/ide/LiveCodeEditor';
 import { BUG_CHALLENGES, MATCH_PAIRS } from '../data/gamesData';
 import {
   drawQuizQuestions,
@@ -31,6 +34,7 @@ import {
 } from '../data/quizBank';
 import { useProgress } from '../context/ProgressContext';
 import { playArcadeSound } from '../utils/arcadeSound';
+import { validateCodeStrict } from '../utils/strictValidator';
 
 const SOUND_STORAGE_KEY = 'stdcodeway-sound';
 
@@ -250,15 +254,26 @@ function QuizGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) 
   );
 }
 
+function mapBugLanguage(label) {
+  const low = String(label || '').toLowerCase();
+  if (low === 'c++') return 'cpp';
+  if (low === 'js') return 'javascript';
+  return low;
+}
+
 function BugBusterGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWin }) {
   const [index, setIndex] = useState(0);
+  const [mode, setMode] = useState('spot'); // 'spot' | 'editor'
   const [pickedLine, setPickedLine] = useState(null);
+  const [editorText, setEditorText] = useState(BUG_CHALLENGES[0].lines.join('\n'));
+  const [editorFeedback, setEditorFeedback] = useState(null);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
   const [shakeCount, setShakeCount] = useState(0);
   const [done, setDone] = useState(false);
 
   const challenge = BUG_CHALLENGES[index];
+  const challengeLang = mapBugLanguage(challenge.language);
 
   const handlePick = (lineIdx) => {
     if (pickedLine !== null) return;
@@ -282,6 +297,31 @@ function BugBusterGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWi
     }
   };
 
+  const handleCheckEditorFix = () => {
+    if (pickedLine !== null) return;
+    const res = validateCodeStrict(challengeLang, editorText);
+    if (!res.ok) {
+      setStreak(0);
+      setShakeCount((s) => s + 1);
+      onComboChange?.(0);
+      playArcadeSound('wrong', soundEnabled);
+      setEditorFeedback({ ok: false, msg: `Line ${res.error.line}: ${res.error.message}` });
+      return;
+    }
+    const nextStreak = streak + 1;
+    setStreak(nextStreak);
+    setScore((s) => s + 35);
+    setPickedLine(challenge.bugLine);
+    setEditorFeedback({ ok: true, msg: 'Clean syntax! +35 pts (IDE Fix Bonus!)' });
+    onComboChange?.(nextStreak);
+    playArcadeSound('correct', soundEnabled, nextStreak);
+    onFeedback?.({
+      text: `Fixed in IDE! +35 pts`,
+      tone: nextStreak >= 2 ? 'combo' : 'xp',
+      x: 50,
+    });
+  };
+
   const handleNext = () => {
     if (index + 1 >= BUG_CHALLENGES.length) {
       setDone(true);
@@ -293,14 +333,19 @@ function BugBusterGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWi
       }
       return;
     }
-    setIndex((i) => i + 1);
+    const nextIdx = index + 1;
+    setIndex(nextIdx);
     setPickedLine(null);
+    setEditorText(BUG_CHALLENGES[nextIdx].lines.join('\n'));
+    setEditorFeedback(null);
     playArcadeSound('step', soundEnabled);
   };
 
   const handleRestart = () => {
     setIndex(0);
     setPickedLine(null);
+    setEditorText(BUG_CHALLENGES[0].lines.join('\n'));
+    setEditorFeedback(null);
     setScore(0);
     setStreak(0);
     setDone(false);
@@ -340,9 +385,28 @@ function BugBusterGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWi
       className={shakeCount > 0 && pickedLine !== null && pickedLine !== challenge.bugLine ? 'animate-shake-soft' : ''}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-        <span className="rounded-full bg-purple-500/10 px-3 py-1 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
-          Bug {index + 1} / {BUG_CHALLENGES.length} • {challenge.language}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-purple-500/10 px-3 py-1 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
+            Bug {index + 1} / {BUG_CHALLENGES.length} • {challenge.language}
+          </span>
+          <button
+            id="bugbuster-mode-toggle"
+            type="button"
+            onClick={() => {
+              setMode((m) => (m === 'spot' ? 'editor' : 'spot'));
+              setEditorText(challenge.lines.join('\n'));
+              setEditorFeedback(null);
+            }}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+              mode === 'editor'
+                ? 'border-sky-500 bg-sky-600 text-white'
+                : 'border-slate-200 bg-slate-100 text-slate-700 hover:border-purple-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            }`}
+          >
+            <Code2 className="h-3 w-3" />
+            <span>{mode === 'editor' ? 'Spot Line Mode' : 'Fix in IDE (+Bonus)'}</span>
+          </button>
+        </div>
         <div className="flex items-center gap-2.5">
           {streak >= 2 && (
             <span className="animate-combo-glow inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-purple-600 to-emerald-500 px-2.5 py-0.5 text-white">
@@ -357,35 +421,71 @@ function BugBusterGame({ onFinish, soundEnabled, onFeedback, onComboChange, onWi
       <h3 className="mt-5 font-display text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">
         {challenge.title}
       </h3>
-      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{challenge.description}</p>
+      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+        {mode === 'editor'
+          ? 'Fix the bug directly using the shared Live IDE editor, red underlines, and Tab fixes.'
+          : challenge.description}
+      </p>
 
-      <div className="mt-5 overflow-hidden rounded-2xl border border-slate-800 bg-[#0F172A] p-3">
-        {challenge.lines.map((line, lineIdx) => {
-          let rowStyle = 'hover:bg-slate-800/80 text-slate-200';
-          if (pickedLine !== null) {
-            if (lineIdx === challenge.bugLine) {
-              rowStyle = 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50';
-            } else if (lineIdx === pickedLine) {
-              rowStyle = 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/50';
-            } else {
-              rowStyle = 'text-slate-500';
+      {mode === 'editor' ? (
+        <div className="mt-5 overflow-hidden rounded-2xl border border-slate-800 bg-[#0F172A]">
+          <LiveCodeEditor
+            id="bugbuster-ide-editor"
+            language={challengeLang}
+            languageLabel={challenge.language}
+            value={editorText}
+            heightClass="h-[180px]"
+            compact
+            onRun={handleCheckEditorFix}
+            onChange={(val) => {
+              setEditorText(val);
+              if (editorFeedback && !editorFeedback.ok) setEditorFeedback(null);
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/70 px-3 py-2">
+            <span className={`text-xs font-semibold ${editorFeedback?.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+              {editorFeedback?.msg || 'Press Check Fix or Ctrl+Enter when clean.'}
+            </span>
+            {pickedLine === null && (
+              <button
+                type="button"
+                onClick={handleCheckEditorFix}
+                className="rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+              >
+                Check Fix
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-5 overflow-hidden rounded-2xl border border-slate-800 bg-[#0F172A] p-3">
+          {challenge.lines.map((line, lineIdx) => {
+            let rowStyle = 'hover:bg-slate-800/80 text-slate-200';
+            if (pickedLine !== null) {
+              if (lineIdx === challenge.bugLine) {
+                rowStyle = 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50';
+              } else if (lineIdx === pickedLine) {
+                rowStyle = 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/50';
+              } else {
+                rowStyle = 'text-slate-500';
+              }
             }
-          }
-          return (
-            <button
-              key={lineIdx}
-              type="button"
-              onClick={() => handlePick(lineIdx)}
-              className={`flex w-full items-center gap-4 rounded-xl px-3 py-2.5 text-left font-mono text-sm transition-colors ${rowStyle}`}
-            >
-              <span className="w-5 select-none text-right text-xs text-slate-500">
-                {lineIdx + 1}
-              </span>
-              <span className="overflow-x-auto whitespace-pre">{line}</span>
-            </button>
-          );
-        })}
-      </div>
+            return (
+              <button
+                key={lineIdx}
+                type="button"
+                onClick={() => handlePick(lineIdx)}
+                className={`flex w-full items-center gap-4 rounded-xl px-3 py-2.5 text-left font-mono text-sm transition-colors ${rowStyle}`}
+              >
+                <span className="w-5 select-none text-right text-xs text-slate-500">
+                  {lineIdx + 1}
+                </span>
+                <span className="overflow-x-auto whitespace-pre">{line}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {pickedLine !== null && (
         <div className="animate-fade-up mt-5 flex flex-col justify-between gap-4 rounded-2xl bg-slate-100 p-4 sm:flex-row sm:items-center dark:bg-slate-800/80">
@@ -559,6 +659,14 @@ function SyntaxMatchGame({ onFinish, soundEnabled, onFeedback, onComboChange, on
 
 const GAME_TABS = [
   {
+    id: 'codeFixer',
+    name: 'Code Fixer Lab',
+    tag: 'LIVE IDE',
+    description: 'Debug all 7 languages with real-time red/green IDE diagnostics',
+    icon: Code2,
+    activeBg: 'bg-gradient-to-br from-sky-500 via-indigo-600 to-emerald-500 text-white border-transparent shadow-sky-600/30',
+  },
+  {
     id: 'bugHunterArcade',
     name: 'Bug Hunter Arcade',
     tag: 'ARCADE',
@@ -688,7 +796,7 @@ export default function Games() {
           <div className="max-w-2xl">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-purple-700 shadow-sm dark:bg-slate-900/80 dark:text-purple-300">
               <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
-              7 Interactive Coding Games
+              8 Interactive Coding Games
             </span>
             <h1 className="mt-3 font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
               Coding Games Arcade
@@ -849,6 +957,7 @@ export default function Games() {
       {/* Active Game Arena */}
       <div className="relative mt-8 overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-md sm:p-8 dark:border-slate-800 dark:bg-slate-900/95">
         <XpPopLayer pops={pops} />
+        {activeGame === 'codeFixer' && <CodeFixerGame {...sharedGameProps} />}
         {activeGame === 'bugHunterArcade' && <BugHunterArcadeGame {...sharedGameProps} />}
         {activeGame === 'flexboxPuzzle' && <FlexboxFrogGame {...sharedGameProps} />}
         {activeGame === 'logicVisualizer' && <LogicVisualizerGame {...sharedGameProps} />}

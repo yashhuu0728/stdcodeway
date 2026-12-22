@@ -2,12 +2,14 @@ import { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  Code2,
   Flame,
   RotateCcw,
   SkipForward,
   Sparkles,
   Trophy,
 } from 'lucide-react';
+import LiveCodeEditor from '../ide/LiveCodeEditor';
 import {
   FLEX_ALIGN_OPTIONS,
   FLEX_JUSTIFY_OPTIONS,
@@ -87,6 +89,10 @@ export default function FlexboxFrogGame({
   const [index, setIndex] = useState(0);
   const [justify, setJustify] = useState('flex-start');
   const [align, setAlign] = useState('flex-start');
+  const [editorMode, setEditorMode] = useState(false);
+  const [cssText, setCssText] = useState(
+    '.pond {\n  display: flex;\n  justify-content: flex-start;\n  align-items: flex-start;\n}'
+  );
   const [solvedCount, setSolvedCount] = useState(0);
   const [streak, setStreak] = useState(0);
   const [skippedIds, setSkippedIds] = useState([]);
@@ -96,11 +102,18 @@ export default function FlexboxFrogGame({
   const isMatched = justify === level.targetJustify && align === level.targetAlign;
   const hopKey = `${index}-${justify}-${align}`;
 
+  const syncCssText = (nextJ, nextA) => {
+    setCssText(
+      `.pond {\n  display: flex;\n  justify-content: ${nextJ};\n  align-items: ${nextA};\n}`
+    );
+  };
+
   const updateLayout = (axis, value) => {
     const nextJustify = axis === 'justify' ? value : justify;
     const nextAlign = axis === 'align' ? value : align;
     if (axis === 'justify') setJustify(value);
     if (axis === 'align') setAlign(value);
+    syncCssText(nextJustify, nextAlign);
 
     const matchedNow =
       nextJustify === level.targetJustify && nextAlign === level.targetAlign;
@@ -113,6 +126,30 @@ export default function FlexboxFrogGame({
       });
     } else {
       playArcadeSound('hop', soundEnabled);
+    }
+  };
+
+  const handleCssChange = (nextCss) => {
+    setCssText(nextCss);
+    const jMatch = nextCss.match(/justify-content\s*:\s*([a-z-]+)\s*;/i);
+    const aMatch = nextCss.match(/align-items\s*:\s*([a-z-]+)\s*;/i);
+    const validJ = new Set(FLEX_JUSTIFY_OPTIONS.map((o) => o.value));
+    const validA = new Set(FLEX_ALIGN_OPTIONS.map((o) => o.value));
+    const nextJ = jMatch && validJ.has(jMatch[1].toLowerCase()) ? jMatch[1].toLowerCase() : justify;
+    const nextA = aMatch && validA.has(aMatch[1].toLowerCase()) ? aMatch[1].toLowerCase() : align;
+    if (nextJ !== justify || nextA !== align) {
+      setJustify(nextJ);
+      setAlign(nextA);
+      if (nextJ === level.targetJustify && nextA === level.targetAlign) {
+        playArcadeSound('correct', soundEnabled, streak + 1);
+        onFeedback?.({
+          text: 'Lilypad reached via CSS! +20 XP',
+          tone: streak >= 1 ? 'combo' : 'xp',
+          x: 50,
+        });
+      } else {
+        playArcadeSound('hop', soundEnabled);
+      }
     }
   };
 
@@ -145,14 +182,18 @@ export default function FlexboxFrogGame({
 
     setIndex((i) => i + 1);
     const nextLevel = FLEX_PUZZLES[index + 1];
-    setJustify(nextLevel.targetJustify === 'flex-start' ? 'center' : 'flex-start');
-    setAlign(nextLevel.targetAlign === 'flex-start' ? 'center' : 'flex-start');
+    const startJ = nextLevel.targetJustify === 'flex-start' ? 'center' : 'flex-start';
+    const startA = nextLevel.targetAlign === 'flex-start' ? 'center' : 'flex-start';
+    setJustify(startJ);
+    setAlign(startA);
+    syncCssText(startJ, startA);
   };
 
   const handleRestart = () => {
     setIndex(0);
     setJustify('flex-start');
     setAlign('flex-start');
+    syncCssText('flex-start', 'flex-start');
     setSolvedCount(0);
     setStreak(0);
     setSkippedIds([]);
@@ -291,68 +332,97 @@ export default function FlexboxFrogGame({
         )}
       </div>
 
-      {/* Live CSS Preview */}
-      <div className="mt-4 rounded-2xl border border-slate-800 bg-[#0F172A] px-4 py-3 font-mono text-xs text-slate-200 sm:text-sm">
-        <span className="text-sky-300">.pond</span> &#123;{' '}
-        <span className="text-purple-300">display</span>: <span className="text-emerald-300">flex</span>;{' '}
-        <span className="text-purple-300">justify-content</span>:{' '}
-        <span className="text-amber-300">{justify}</span>;{' '}
-        <span className="text-purple-300">align-items</span>:{' '}
-        <span className="text-amber-300">{align}</span>; &#125;
+      {/* Live CSS Preview / Editor Mode Toggle */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex-1 rounded-2xl border border-slate-800 bg-[#0F172A] px-4 py-2.5 font-mono text-xs text-slate-200 sm:text-sm">
+          <span className="text-sky-300">.pond</span> &#123;{' '}
+          <span className="text-purple-300">display</span>: <span className="text-emerald-300">flex</span>;{' '}
+          <span className="text-purple-300">justify-content</span>:{' '}
+          <span className="text-amber-300">{justify}</span>;{' '}
+          <span className="text-purple-300">align-items</span>:{' '}
+          <span className="text-amber-300">{align}</span>; &#125;
+        </div>
+        <button
+          id="flex-editor-toggle-btn"
+          type="button"
+          onClick={() => setEditorMode((v) => !v)}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition-colors ${
+            editorMode
+              ? 'border-sky-500 bg-sky-600 text-white'
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-sky-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+          }`}
+        >
+          <Code2 className="h-3.5 w-3.5" />
+          <span>{editorMode ? 'Switch to Buttons' : 'Type CSS (IDE)'}</span>
+        </button>
       </div>
 
-      {/* Controls */}
-      <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-          <p className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
-            justify-content <span className="font-sans font-normal text-slate-500">(horizontal)</span>
-          </p>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {FLEX_JUSTIFY_OPTIONS.map((opt) => {
-              const active = justify === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => updateLayout('justify', opt.value)}
-                  className={`rounded-xl border px-3 py-2 font-mono text-xs font-semibold transition-all ${
-                    active
-                      ? 'border-blue-600 bg-blue-600 text-white shadow-sm dark:border-blue-500 dark:bg-blue-500'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+      {/* Controls: Either Live IDE CSS Editor OR Quick Buttons */}
+      {editorMode ? (
+        <div className="mt-4 overflow-hidden rounded-3xl border border-slate-800 bg-[#0F172A] shadow-lg">
+          <LiveCodeEditor
+            id="flex-css-ide-editor"
+            language="css"
+            languageLabel="CSS"
+            value={cssText}
+            heightClass="h-[156px]"
+            compact
+            onChange={handleCssChange}
+          />
         </div>
+      ) : (
+        <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+            <p className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+              justify-content <span className="font-sans font-normal text-slate-500">(horizontal)</span>
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {FLEX_JUSTIFY_OPTIONS.map((opt) => {
+                const active = justify === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => updateLayout('justify', opt.value)}
+                    className={`rounded-xl border px-3 py-2 font-mono text-xs font-semibold transition-all ${
+                      active
+                        ? 'border-blue-600 bg-blue-600 text-white shadow-sm dark:border-blue-500 dark:bg-blue-500'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-          <p className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
-            align-items <span className="font-sans font-normal text-slate-500">(vertical)</span>
-          </p>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {FLEX_ALIGN_OPTIONS.map((opt) => {
-              const active = align === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => updateLayout('align', opt.value)}
-                  className={`rounded-xl border px-3 py-2 font-mono text-xs font-semibold transition-all ${
-                    active
-                      ? 'border-purple-600 bg-purple-600 text-white shadow-sm dark:border-purple-500 dark:bg-purple-500'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-purple-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+            <p className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+              align-items <span className="font-sans font-normal text-slate-500">(vertical)</span>
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {FLEX_ALIGN_OPTIONS.map((opt) => {
+                const active = align === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => updateLayout('align', opt.value)}
+                    className={`rounded-xl border px-3 py-2 font-mono text-xs font-semibold transition-all ${
+                      active
+                        ? 'border-purple-600 bg-purple-600 text-white shadow-sm dark:border-purple-500 dark:bg-purple-500'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-purple-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Action Bar */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
