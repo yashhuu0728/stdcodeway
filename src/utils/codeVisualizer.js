@@ -9,7 +9,7 @@
 
 import { validateCodeStrict } from './strictValidator.js';
 
-const MAX_STEPS = 140;
+const MAX_STEPS = 220;
 const MAX_STACK_DEPTH = 16;
 const POINTER_NAMES = new Set([
   'i', 'j', 'k', 'l', 'r', 'left', 'right', 'mid', 'low', 'high',
@@ -38,6 +38,7 @@ function inferType(val) {
   if (val && val.__kind === 'node') return 'Node';
   if (val && val.__kind === 'stack') return 'Stack';
   if (val && val.__kind === 'queue') return 'Queue';
+  if (val && val.__kind === 'instance') return val.className || 'object';
   return 'obj';
 }
 
@@ -52,6 +53,9 @@ function formatVal(val) {
   }
   if (val && (val.__kind === 'stack' || val.__kind === 'queue')) {
     return `[${val.items.map(formatVal).join(', ')}]`;
+  }
+  if (val && val.__kind === 'instance') {
+    return `${val.className}(${(val.args || []).map(formatVal).join(', ')})`;
   }
   if (typeof val === 'object') {
     try {
@@ -227,6 +231,8 @@ function createTracer(lang, code) {
     },
   ];
   let prevSnapshotVars = {};
+  let prevSnapshotArrays = {};
+  let prevStackLen = 1;
   let arrayEvent = null; // { name, indices, op }
   let dsEvent = null; // { name, op }
   let hitLimit = false;
@@ -345,6 +351,7 @@ function createTracer(lang, code) {
     const varsSnap = {};
     const arraysSnap = [];
     const dsSnap = [];
+    const mutatedVars = [];
 
     // Gather live integer pointer values for array markers
     const pointerValues = {};
@@ -406,13 +413,37 @@ function createTracer(lang, code) {
             if (pv >= 0 && pv < Math.max(val.length, 1)) ptrs[pk] = pv;
           }
         }
+        const prevArr = prevSnapshotArrays[name];
+        const changedCells = {};
+        const isNewArray = prevArr === undefined;
+        if (Array.isArray(prevArr)) {
+          if (isMatrix) {
+            val.forEach((row, rIdx) => {
+              row.forEach((cell, cIdx) => {
+                const oldCell = prevArr[rIdx]?.[cIdx];
+                if (oldCell !== undefined && formatVal(oldCell) !== formatVal(cell)) {
+                  changedCells[`${rIdx},${cIdx}`] = formatVal(oldCell);
+                }
+              });
+            });
+          } else {
+            val.forEach((cell, idx) => {
+              const oldCell = prevArr[idx];
+              if (oldCell !== undefined && formatVal(oldCell) !== formatVal(cell)) {
+                changedCells[idx] = formatVal(oldCell);
+              }
+            });
+          }
+        }
         arraysSnap.push({
           name,
           values: deepClone(val),
           isMatrix,
+          isNew: isNewArray,
+          changedCells,
           pointers: ptrs,
           activeIndices: arrayEvent?.name === name ? arrayEvent.indices : [],
-          op: arrayEvent?.name === name ? arrayEvent.op : null,
+          op: arrayEvent?.name === name ? arrayEvent.op : (isNewArray ? 'init' : null),
         });
         continue;
       }
@@ -421,6 +452,7 @@ function createTracer(lang, code) {
       const formatted = formatVal(val);
       const isNew = prev === undefined;
       const changed = !isNew && prev !== formatted;
+      if (isNew || changed) mutatedVars.push(name);
       varsSnap[name] = {
         name,
         value: formatted,
@@ -440,6 +472,18 @@ function createTracer(lang, code) {
     for (const [k, v] of Object.entries(varsSnap)) newPrevVars[k] = v.value;
     prevSnapshotVars = newPrevVars;
 
+    const newPrevArrays = {};
+    for (const arr of arraysSnap) newPrevArrays[arr.name] = deepClone(arr.values);
+    prevSnapshotArrays = newPrevArrays;
+
+    const stackAction =
+      event === 'PUSH FRAME' || callStack.length > prevStackLen
+        ? 'push'
+        : event === 'POP FRAME'
+          ? 'pop'
+          : null;
+    prevStackLen = callStack.length;
+
     const stackSnap = callStack.map((fr, idx) => ({
       fn: fr.fn,
       args: Object.fromEntries(Object.entries(fr.args).map(([k, v]) => [k, formatVal(v)])),
@@ -458,6 +502,8 @@ function createTracer(lang, code) {
       action,
       kind,
       event,
+      mutatedVars,
+      stackAction,
       vars: varsSnap,
       arrays: arraysSnap,
       stack: stackSnap,
@@ -529,6 +575,17 @@ function createTracer(lang, code) {
     }
     if (/^(?:new\s+)?(?:Queue|LinkedList|ArrayDeque)\s*(?:<[^>]*>)?\s*\(\s*\)$/.test(s)) {
       return { __kind: 'queue', items: [] };
+    }
+    if (/^(?:new\s+)?(?:ArrayList|Vector|vector)\s*(?:<[^>]*>)?\s*\(\s*\)$/.test(s)) {
+      return [];
+    }
+    const genericCtor = s.match(/^new\s+([A-Z]\w*)(?:<[^>]*>)?\s*\((.*)\)$/);
+    if (genericCtor) {
+      const className = genericCtor[1];
+      const args = genericCtor[2].trim()
+        ? splitTopLevel(genericCtor[2], ',').map((a) => evalExpr(a, lineNum))
+        : [];
+      return { __kind: 'instance', className, args };
     }
 
     // Logical OR
@@ -813,12 +870,28 @@ function createTracer(lang, code) {
       return { returned: false, value: undefined };
     }
 
+    // Split multiple semicolon-separated statements on the same line (e.g. `int a = 1; int b = 2;`)
+    const multiStmts = splitTopLevel(trimmed, ';').map((p) => p.trim()).filter(Boolean);
+    if (multiStmts.length > 1) {
+      for (const stmt of multiStmts) {
+        const res = execStatement(stmt, lineNum);
+        if (res.returned) return res;
+      }
+      return { returned: false, value: undefined };
+    }
+
     const noSemi = trimmed.replace(/;$/, '').trim();
 
-    // Return statement
+    // Return statement — ALWAYS record a granular step on the return line
     const retMatch = noSemi.match(/^return\b(?:\s+(.+))?$/);
     if (retMatch) {
       const val = retMatch[1] ? evalExpr(retMatch[1], lineNum) : undefined;
+      recordStep(
+        lineNum,
+        retMatch[1] ? `Return ${formatVal(val)} (${retMatch[1]})` : 'Return (void)',
+        'return',
+        'RETURN'
+      );
       return { returned: true, value: val };
     }
 
@@ -884,8 +957,8 @@ function createTracer(lang, code) {
       }
     }
 
-    // Stack / Queue methods: s.push(5), q.enqueue(3), s.pop(), q.dequeue(), arr.append(5)
-    const dsPushMatch = noSemi.match(/^([a-zA-Z_]\w*)\.(push|append|enqueue|offer|add|insert)\((.+)\)$/);
+    // Stack / Queue / Vector / List methods: s.push(5), vec.push_back(3), q.enqueue(3), arr.append(5)
+    const dsPushMatch = noSemi.match(/^([a-zA-Z_]\w*)\.(push|push_back|emplace_back|append|enqueue|offer|add|insert|unshift)\((.+)\)$/);
     if (dsPushMatch) {
       const [, varName, method, argRaw] = dsPushMatch;
       let target = getVar(varName);
@@ -903,20 +976,55 @@ function createTracer(lang, code) {
         return { returned: false };
       }
       if (Array.isArray(target)) {
-        target.push(val);
-        arrayEvent = { name: varName, indices: [target.length - 1], op: 'write' };
+        if (method === 'unshift') target.unshift(val);
+        else target.push(val);
+        const hiIdx = method === 'unshift' ? 0 : target.length - 1;
+        arrayEvent = { name: varName, indices: [hiIdx], op: 'write' };
         dsEvent = { name: varName, op: `${method}(${formatVal(val)})` };
-        recordStep(lineNum, `${varName}.${method}(${formatVal(val)})`, 'array', 'PUSH');
+        recordStep(lineNum, `${varName}.${method}(${formatVal(val)})`, 'array', method === 'unshift' ? 'UNSHIFT' : 'PUSH');
         return { returned: false };
       }
     }
 
-    const dsPopMatch = noSemi.match(/^([a-zA-Z_]\w*)\.(pop|shift|dequeue|poll|popleft)\(\)$/);
+    const dsPopMatch = noSemi.match(/^([a-zA-Z_]\w*)\.(pop|pop_back|shift|dequeue|poll|popleft|remove)\(\)$/);
     if (dsPopMatch) {
       const [, varName, method] = dsPopMatch;
-      const v = evalExpr(noSemi, lineNum);
+      const target = getVar(varName);
+      let v = null;
+      if (target?.__kind === 'stack' && target.items.length) {
+        v = target.items.pop();
+        dsEvent = { name: varName, op: `${method} → ${formatVal(v)}` };
+      } else if (target?.__kind === 'queue' && target.items.length) {
+        v = target.items.shift();
+        dsEvent = { name: varName, op: `${method} → ${formatVal(v)}` };
+      } else if (Array.isArray(target) && target.length) {
+        v = method === 'shift' || method === 'popleft' || method === 'poll' ? target.shift() : target.pop();
+        arrayEvent = { name: varName, indices: [Math.max(0, target.length - 1)], op: 'write' };
+        dsEvent = { name: varName, op: `${method} → ${formatVal(v)}` };
+      }
       recordStep(lineNum, `${varName}.${method}() → ${formatVal(v)}`, 'ds', 'POP');
       return { returned: false };
+    }
+
+    // In-place array/collection methods: arr.sort(), arr.reverse(), arr.clear()
+    const colMethod = noSemi.match(/^([a-zA-Z_]\w*)\.(sort|reverse|clear)\(\)$/);
+    if (colMethod) {
+      const [, varName, method] = colMethod;
+      const target = getVar(varName);
+      if (Array.isArray(target)) {
+        if (method === 'sort') target.sort((a, b) => (a > b ? 1 : a < b ? -1 : 0));
+        else if (method === 'reverse') target.reverse();
+        else if (method === 'clear') target.length = 0;
+        arrayEvent = { name: varName, indices: target.map((_, idx) => idx), op: 'write' };
+        recordStep(lineNum, `${varName}.${method}() → ${formatVal(target)}`, 'array', method.toUpperCase());
+        return { returned: false };
+      }
+      if (target?.items && method === 'clear') {
+        target.items = [];
+        dsEvent = { name: varName, op: 'cleared' };
+        recordStep(lineNum, `${varName}.clear()`, 'ds', 'CLEAR');
+        return { returned: false };
+      }
     }
 
     // Destructuring / tuple swap: [a, b] = [b, a] or arr[i], arr[j] = arr[j], arr[i]
@@ -1025,25 +1133,54 @@ function createTracer(lang, code) {
       return { returned: false };
     }
 
-    // Typed variable / array declarations (C, C++, Java, JS)
-    const declMatch = noSemi.match(
-      /^(?:let|const|var|auto|int|long|double|float|char|bool|boolean|String|std::string|vector<[^>]+>|int\[\]|int\[\]\[\]|String\[\]|Node\s*\*?|TreeNode\s*\*?)\s+([a-zA-Z_]\w*)(?:\s*\[[^\]]*\])*\s*=\s*(.+)$/
+    // Typed variable / array / generic object declarations (C, C++, Java, JS)
+    // Handles:
+    //  - `int a = 5, b = 10;` (comma-separated multi-declarations!)
+    //  - `int x;` (uninitialized declaration -> creates labeled memory box!)
+    //  - `Stack<Integer> s = new Stack<>();` (generic object instantiation!)
+    //  - `Person p = new Person("Ada");` (class instantiation!)
+    const declHeader = noSemi.match(
+      /^(?:final\s+|const\s+|static\s+)*((?:let|const|var|auto|int|long|short|byte|double|float|char|bool|boolean|std::string|std::vector<[^>]+>|std::stack<[^>]+>|std::queue<[^>]+>|[A-Z]\w*(?:<[^>]+>)?)(?:\s*\[\s*\])*)\s+(.+)$/
     );
-    if (declMatch) {
-      const fullType = noSemi.split(/\s+/)[0].replace(/[*]/g, '');
-      const [, name, rhsRaw] = declMatch;
-      const val = evalExpr(rhsRaw, lineNum);
-      setVar(name, val, fullType === 'let' || fullType === 'const' || fullType === 'var' ? inferType(val) : fullType, !currentFrame().isRoot);
-      if (Array.isArray(val)) {
-        arrayEvent = { name, indices: [], op: 'write' };
-        recordStep(lineNum, `Declare ${name} = ${formatVal(val)}`, 'array', 'ARRAY INIT');
-      } else if (val?.__kind === 'node') {
-        dsEvent = { name, op: 'created' };
-        recordStep(lineNum, `Create node ${name} (${val.val})`, 'ds', 'NEW NODE');
-      } else {
-        recordStep(lineNum, `Declare ${name} = ${formatVal(val)}`, 'declare', 'DECLARE');
+    if (declHeader && !noSemi.startsWith('return ') && !noSemi.startsWith('new ')) {
+      const rawType = declHeader[1].replace(/\s+/g, '');
+      const restDecls = declHeader[2].trim();
+      const declParts = splitTopLevel(restDecls, ',').map((p) => p.trim()).filter(Boolean);
+      const isJsKw = rawType === 'let' || rawType === 'const' || rawType === 'var';
+      if (declParts.length > 0 && declParts.every((p) => /^[a-zA-Z_]\w*(?:\s*\[[^\]]*\])*(?:\s*=\s*.+)?$/.test(p))) {
+        for (const part of declParts) {
+          const eqMatch = part.match(/^([a-zA-Z_]\w*)(?:\s*\[[^\]]*\])*\s*=\s*(.+)$/);
+          if (eqMatch) {
+            const [, name, rhsRaw] = eqMatch;
+            const val = evalExpr(rhsRaw, lineNum);
+            const effType = isJsKw ? inferType(val) : rawType;
+            setVar(name, val, effType, !currentFrame().isRoot);
+            if (Array.isArray(val)) {
+              arrayEvent = { name, indices: [], op: 'write' };
+              recordStep(lineNum, `Declare ${name} = ${formatVal(val)}`, 'array', 'ARRAY INIT');
+            } else if (val?.__kind === 'node') {
+              dsEvent = { name, op: 'created' };
+              recordStep(lineNum, `Create node ${name} (${val.val})`, 'ds', 'NEW NODE');
+            } else if (val?.__kind === 'stack' || val?.__kind === 'queue') {
+              dsEvent = { name, op: 'created' };
+              recordStep(lineNum, `Instantiate ${val.__kind} \`${name}\``, 'ds', `NEW ${val.__kind.toUpperCase()}`);
+            } else if (val?.__kind === 'instance') {
+              recordStep(lineNum, `Instantiate ${name} = new ${formatVal(val)}`, 'declare', 'NEW OBJECT');
+            } else {
+              recordStep(lineNum, `Declare ${name} = ${formatVal(val)}`, 'declare', 'DECLARE');
+            }
+          } else {
+            const nameMatch = part.match(/^([a-zA-Z_]\w*)/);
+            if (nameMatch) {
+              const name = nameMatch[1];
+              const initVal = isJsKw ? undefined : null;
+              setVar(name, initVal, isJsKw ? 'var' : rawType, !currentFrame().isRoot);
+              recordStep(lineNum, `Declare ${name} (${isJsKw ? 'undefined' : 'uninitialized'})`, 'declare', 'DECLARE');
+            }
+          }
+        }
+        return { returned: false };
       }
-      return { returned: false };
     }
 
     // Array element assignment: arr[i] = val or mat[i][j] = val
@@ -1055,9 +1192,15 @@ function createTracer(lang, code) {
       const c = Number(evalExpr(cExpr, lineNum));
       const val = evalExpr(rhs, lineNum);
       if (Array.isArray(arr) && Array.isArray(arr[r])) {
+        const prev = arr[r][c];
         arr[r][c] = val;
         arrayEvent = { name, indices: [`${r},${c}`], op: 'write' };
-        recordStep(lineNum, `Write ${name}[${r}][${c}] = ${formatVal(val)}`, 'array', 'WRITE');
+        recordStep(
+          lineNum,
+          `Write ${name}[${r}][${c}] = ${formatVal(val)}${prev !== undefined ? ` (was ${formatVal(prev)})` : ''}`,
+          'array',
+          'WRITE'
+        );
       }
       return { returned: false };
     }
@@ -1098,7 +1241,9 @@ function createTracer(lang, code) {
         recordStep(lineNum, `${existed ? 'Move pointer' : 'Create node'} ${name} → ${formatVal(val)}`, 'ds', existed ? 'POINTER' : 'NODE');
       } else if (val?.__kind === 'stack' || val?.__kind === 'queue') {
         dsEvent = { name, op: 'created' };
-        recordStep(lineNum, `Create ${val.__kind} \`${name}\``, 'ds', val.__kind.toUpperCase());
+        recordStep(lineNum, `Instantiate ${val.__kind} \`${name}\``, 'ds', `NEW ${val.__kind.toUpperCase()}`);
+      } else if (val?.__kind === 'instance') {
+        recordStep(lineNum, `${existed ? 'Update' : 'Instantiate'} ${name} = new ${formatVal(val)}`, 'declare', 'NEW OBJECT');
       } else {
         recordStep(
           lineNum,
@@ -1112,8 +1257,27 @@ function createTracer(lang, code) {
 
     // Standalone function call: foo(a, b)
     const callOnly = noSemi.match(/^([a-zA-Z_]\w*)\((.*)\)$/);
-    if (callOnly && functions[callOnly[1]]) {
-      evalExpr(noSemi, lineNum);
+    if (callOnly) {
+      if (functions[callOnly[1]]) {
+        evalExpr(noSemi, lineNum);
+      } else {
+        recordStep(lineNum, `Call ${noSemi}`, 'call', 'CALL');
+      }
+      return { returned: false };
+    }
+
+    // Any other method call: obj.method(args)
+    const methodOnly = noSemi.match(/^([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+)\((.*)\)$/);
+    if (methodOnly) {
+      recordStep(lineNum, `Call method ${noSemi}`, 'call', 'METHOD');
+      return { returned: false };
+    }
+
+    // Fallback: record granular step so no executable statement is ever silently skipped
+    if (!/^(?:break|continue|pass)$/.test(noSemi)) {
+      recordStep(lineNum, `Execute: ${noSemi}`, 'assign', 'STEP');
+    } else {
+      recordStep(lineNum, `Control: ${noSemi}`, 'cond', noSemi.toUpperCase());
     }
 
     return { returned: false };
@@ -1275,6 +1439,19 @@ function createTracer(lang, code) {
         continue;
       }
 
+      // Python single-line `if cond: stmt` (e.g. `if n <= 1: return 1`)
+      const pySingleIf = trimmed.match(/^if\s+([^:]+):\s*(.+)$/);
+      if (pySingleIf) {
+        const pass = Boolean(evalExpr(pySingleIf[1], i + 1));
+        recordStep(i + 1, `Check (${pySingleIf[1]}) → ${pass}`, 'cond', pass ? 'TRUE' : 'FALSE');
+        if (pass) {
+          const res = execStatement(pySingleIf[2], i + 1);
+          if (res.returned) return res;
+        }
+        i++;
+        continue;
+      }
+
       const res = execStatement(raw, i + 1);
       if (res.returned) return res;
       i++;
@@ -1327,12 +1504,20 @@ function createTracer(lang, code) {
         const body = entries.slice(braceStart + 1, braceEnd);
         if (initPart.trim()) execStatement(initPart.trim(), lineNum);
         let guard = 0;
-        while (!condPart.trim() || Boolean(evalExpr(condPart.trim(), lineNum))) {
+        let exitedFalse = false;
+        while (!condPart.trim() || evalExpr(condPart.trim(), lineNum)) {
           if (++guard > 25 || steps.length >= MAX_STEPS) { hitLimit = true; break; }
           recordStep(lineNum, `Loop (${condPart.trim()}) → true`, 'loop', 'LOOP');
           const res = execBraceBlock(body);
           if (res.returned) return res;
           if (stepPart.trim()) execStatement(stepPart.trim(), lineNum);
+          if (condPart.trim() && !evalExpr(condPart.trim(), lineNum)) {
+            exitedFalse = true;
+            break;
+          }
+        }
+        if (exitedFalse || (guard === 0 && condPart.trim())) {
+          recordStep(lineNum, `Loop (${condPart.trim()}) → false (exit loop)`, 'cond', 'EXIT LOOP');
         }
         i = braceEnd + 1;
         continue;
@@ -1345,11 +1530,19 @@ function createTracer(lang, code) {
         const braceEnd = findEntryBraceEnd(entries, braceStart);
         const body = entries.slice(braceStart + 1, braceEnd);
         let guard = 0;
+        let exitedFalse = false;
         while (evalExpr(whileM[1], lineNum)) {
           if (++guard > 25 || steps.length >= MAX_STEPS) { hitLimit = true; break; }
           recordStep(lineNum, `while (${whileM[1]}) → true`, 'loop', 'LOOP');
           const res = execBraceBlock(body);
           if (res.returned) return res;
+          if (!evalExpr(whileM[1], lineNum)) {
+            exitedFalse = true;
+            break;
+          }
+        }
+        if (exitedFalse || guard === 0) {
+          recordStep(lineNum, `while (${whileM[1]}) → false (exit loop)`, 'cond', 'EXIT LOOP');
         }
         i = braceEnd + 1;
         continue;

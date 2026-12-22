@@ -34,6 +34,15 @@ const EVENT_BADGE = {
   SWAP: 'bg-amber-500/25 text-amber-200 border-amber-400/40',
   WRITE: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30',
   STDOUT: 'bg-cyan-500/20 text-cyan-300 border-cyan-400/30',
+  RETURN: 'bg-amber-500/20 text-amber-200 border-amber-400/35',
+  'EXIT LOOP': 'bg-slate-600/35 text-slate-200 border-slate-500/40',
+  'NEW OBJECT': 'bg-violet-500/20 text-violet-200 border-violet-400/35',
+  'NEW STACK': 'bg-pink-500/20 text-pink-200 border-pink-400/35',
+  'NEW QUEUE': 'bg-cyan-500/20 text-cyan-200 border-cyan-400/35',
+  'NEW NODE': 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35',
+  CALL: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35',
+  METHOD: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35',
+  STEP: 'bg-slate-600/30 text-slate-200 border-slate-500/30',
 };
 
 function BinaryTreeSvg({ root }) {
@@ -248,7 +257,10 @@ export default function CodeMemoryVisualizer({
   stepIndex,
   isPlaying,
   speedMs,
+  runSeq = 0,
   onStepChange,
+  onStepBack,
+  onStepForward,
   onTogglePlay,
   onSpeedChange,
   onReset,
@@ -263,10 +275,18 @@ export default function CodeMemoryVisualizer({
   const varEntries = Object.values(current.vars || {});
   const badgeClass =
     EVENT_BADGE[current.event] || 'bg-slate-700/60 text-slate-200 border-slate-600/50';
+  const playbackState = isPlaying
+    ? 'playing'
+    : safeIdx >= total - 1
+      ? 'finished'
+      : 'paused';
 
   return (
     <div
       id="code-memory-visualizer"
+      data-viz-state={playbackState}
+      data-viz-step={safeIdx + 1}
+      data-viz-total={total}
       className="animate-fade-up border-t border-sky-400/25 bg-[#070d1f] p-3.5 sm:p-4"
     >
       {/* Header + Controls */}
@@ -291,7 +311,7 @@ export default function CodeMemoryVisualizer({
             id="viz-step-back-btn"
             type="button"
             disabled={safeIdx === 0}
-            onClick={() => onStepChange(Math.max(0, safeIdx - 1))}
+            onClick={() => (onStepBack ? onStepBack() : onStepChange(Math.max(0, safeIdx - 1)))}
             aria-label="Step Back"
             className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition-colors hover:border-sky-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -313,7 +333,7 @@ export default function CodeMemoryVisualizer({
             id="viz-step-forward-btn"
             type="button"
             disabled={safeIdx >= total - 1}
-            onClick={() => onStepChange(Math.min(total - 1, safeIdx + 1))}
+            onClick={() => (onStepForward ? onStepForward() : onStepChange(Math.min(total - 1, safeIdx + 1)))}
             aria-label="Step Forward"
             className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition-colors hover:border-sky-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -412,33 +432,58 @@ export default function CodeMemoryVisualizer({
             </p>
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-              {varEntries.map((v) => (
-                <div
-                  key={`${v.name}-${safeIdx}-${v.changed || v.isNew ? 'chg' : 'eq'}`}
-                  className={`rounded-xl border p-2.5 transition-colors ${
-                    v.changed || v.isNew
-                      ? 'animate-var-pulse border-emerald-400/60 bg-emerald-500/12'
-                      : 'border-slate-800 bg-slate-950/75'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="truncate font-mono text-[11px] font-bold text-sky-300">
-                      {v.name}
-                    </span>
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400">
-                      {v.type}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 truncate font-mono text-sm font-extrabold text-white">
-                    {v.value}
-                  </div>
-                  {v.changed && v.prevValue !== null && (
-                    <div className="mt-0.5 truncate font-mono text-[10px] text-emerald-300">
-                      {v.prevValue} → {v.value}
+              {varEntries.map((v) => {
+                const isMutated = v.changed || v.isNew;
+                return (
+                  <div
+                    key={
+                      isMutated
+                        ? `${v.name}-${v.scope}-s${safeIdx}-r${runSeq}`
+                        : `${v.name}-${v.scope}`
+                    }
+                    data-var-name={v.name}
+                    data-var-mutated={isMutated ? 'true' : 'false'}
+                    className={`rounded-xl border p-2.5 transition-colors ${
+                      v.isNew
+                        ? 'animate-node-pop animate-var-pulse border-sky-400/70 bg-sky-500/14'
+                        : v.changed
+                          ? 'animate-var-pulse border-emerald-400/70 bg-emerald-500/14'
+                          : 'border-slate-800 bg-slate-950/75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate font-mono text-[11px] font-bold text-sky-300">
+                        {v.name}
+                      </span>
+                      {v.isNew ? (
+                        <span className="rounded bg-sky-500/35 px-1.5 py-0.5 font-mono text-[8px] font-extrabold uppercase text-sky-100">
+                          NEW
+                        </span>
+                      ) : v.changed ? (
+                        <span className="rounded bg-emerald-500/35 px-1.5 py-0.5 font-mono text-[8px] font-extrabold uppercase text-emerald-100">
+                          UPD
+                        </span>
+                      ) : (
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400">
+                          {v.type}
+                        </span>
+                      )}
                     </div>
-                  )}
-                </div>
-              ))}
+                    <div className="mt-1.5 truncate font-mono text-sm font-extrabold text-white">
+                      {v.value}
+                    </div>
+                    {v.changed && v.prevValue !== null ? (
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-emerald-300">
+                        {v.prevValue} → {v.value}
+                      </div>
+                    ) : v.isNew ? (
+                      <div className="mt-0.5 truncate font-mono text-[9px] text-sky-300/85">
+                        {v.type}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -446,7 +491,14 @@ export default function CodeMemoryVisualizer({
           {current.arrays.length > 0 && (
             <div className="mt-3 space-y-2.5 border-t border-slate-800/80 pt-3">
               {current.arrays.map((arr) => (
-                <div key={arr.name} className="rounded-xl border border-violet-400/25 bg-slate-950/70 p-2.5">
+                <div
+                  key={arr.isNew ? `${arr.name}-s${safeIdx}-r${runSeq}` : arr.name}
+                  className={`rounded-xl border p-2.5 ${
+                    arr.isNew
+                      ? 'animate-node-pop border-violet-400/55 bg-violet-500/10'
+                      : 'border-violet-400/25 bg-slate-950/70'
+                  }`}
+                >
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-bold text-violet-300">
                       {arr.isMatrix ? 'Matrix' : 'Array'}: <span className="text-white">{arr.name}</span>
@@ -458,7 +510,9 @@ export default function CodeMemoryVisualizer({
                             ? 'bg-amber-500/25 text-amber-200'
                             : arr.op === 'write'
                               ? 'bg-emerald-500/25 text-emerald-200'
-                              : 'bg-sky-500/25 text-sky-200'
+                              : arr.op === 'init'
+                                ? 'bg-violet-500/25 text-violet-200'
+                                : 'bg-sky-500/25 text-sky-200'
                         }`}
                       >
                         {arr.op}
@@ -474,20 +528,28 @@ export default function CodeMemoryVisualizer({
                             <tr key={rIdx}>
                               <td className="pr-1.5 text-[10px] text-slate-500">[{rIdx}]</td>
                               {row.map((cell, cIdx) => {
-                                const isActive = arr.activeIndices?.includes(`${rIdx},${cIdx}`);
+                                const coord = `${rIdx},${cIdx}`;
+                                const isActive = arr.activeIndices?.includes(coord);
+                                const prevCell = arr.changedCells?.[coord];
                                 const isPtr = arr.pointers?.i === rIdx && arr.pointers?.j === cIdx;
+                                const cellMut = isActive || prevCell !== undefined;
                                 return (
                                   <td
-                                    key={cIdx}
-                                    className={`min-w-[38px] rounded-lg border px-2.5 py-1.5 text-center font-bold ${
-                                      isActive
+                                    key={cellMut ? `${cIdx}-s${safeIdx}-r${runSeq}` : cIdx}
+                                    className={`min-w-[42px] rounded-lg border px-2.5 py-1.5 text-center font-bold ${
+                                      isActive || prevCell !== undefined
                                         ? 'animate-var-pulse border-emerald-400 bg-emerald-500/25 text-white'
                                         : isPtr
                                           ? 'border-sky-400/70 bg-sky-500/20 text-sky-100'
                                           : 'border-slate-700 bg-slate-900 text-slate-200'
                                     }`}
                                   >
-                                    {String(cell)}
+                                    <div>{String(cell)}</div>
+                                    {prevCell !== undefined && (
+                                      <div className="text-[9px] font-normal text-emerald-200">
+                                        {prevCell}→
+                                      </div>
+                                    )}
                                   </td>
                                 );
                               })}
@@ -500,11 +562,13 @@ export default function CodeMemoryVisualizer({
                     <div className="flex flex-wrap gap-1.5">
                       {arr.values.map((cell, idx) => {
                         const isActive = arr.activeIndices?.includes(idx);
+                        const prevCell = arr.changedCells?.[idx];
+                        const cellMut = isActive || prevCell !== undefined;
                         const ptrLabels = Object.entries(arr.pointers || {})
                           .filter(([, pv]) => pv === idx)
                           .map(([pk]) => pk);
                         return (
-                          <div key={idx} className="flex flex-col items-center">
+                          <div key={cellMut ? `${idx}-s${safeIdx}-r${runSeq}` : idx} className="flex flex-col items-center">
                             <div className="mb-0.5 flex min-h-[14px] flex-wrap justify-center gap-0.5">
                               {ptrLabels.map((pl) => (
                                 <span
@@ -516,10 +580,10 @@ export default function CodeMemoryVisualizer({
                               ))}
                             </div>
                             <div
-                              className={`min-w-[40px] rounded-lg border px-2.5 py-1.5 text-center font-mono text-xs font-bold ${
+                              className={`min-w-[42px] rounded-lg border px-2.5 py-1.5 text-center font-mono text-xs font-bold ${
                                 isActive && arr.op === 'swap'
                                   ? 'animate-var-pulse border-amber-400 bg-amber-500/25 text-amber-100'
-                                  : isActive && arr.op === 'write'
+                                  : (isActive && arr.op === 'write') || prevCell !== undefined
                                     ? 'animate-var-pulse border-emerald-400 bg-emerald-500/25 text-white'
                                     : isActive
                                       ? 'border-sky-400 bg-sky-500/20 text-sky-100'
@@ -528,7 +592,9 @@ export default function CodeMemoryVisualizer({
                             >
                               {String(cell)}
                             </div>
-                            <span className="mt-0.5 font-mono text-[9px] text-slate-500">[{idx}]</span>
+                            <span className="mt-0.5 font-mono text-[9px] text-slate-500">
+                              {prevCell !== undefined ? `${prevCell}→[${idx}]` : `[${idx}]`}
+                            </span>
                           </div>
                         );
                       })}
@@ -543,17 +609,34 @@ export default function CodeMemoryVisualizer({
         {/* Call Stack & Recursion */}
         <div className="flex flex-col gap-3">
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/55 p-3">
-            <h3 className="mb-2.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              <Layers className="h-3.5 w-3.5 text-pink-400" />
-              Call Stack
-            </h3>
+            <div className="mb-2.5 flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <Layers className="h-3.5 w-3.5 text-pink-400" />
+                Call Stack
+              </h3>
+              {current.stackAction && (
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                    current.stackAction === 'push'
+                      ? 'bg-pink-500/25 text-pink-200'
+                      : 'bg-amber-500/25 text-amber-200'
+                  }`}
+                >
+                  {current.stackAction}
+                </span>
+              )}
+            </div>
             <div className="flex flex-col-reverse gap-1.5">
               {current.stack.map((frame, idx) => (
                 <div
-                  key={`${frame.fn}-${idx}`}
-                  className={`animate-node-pop rounded-xl border px-3 py-2 font-mono text-[11px] ${
+                  key={
+                    frame.active && current.stackAction
+                      ? `${frame.fn}-${idx}-s${safeIdx}-r${runSeq}`
+                      : `${frame.fn}-${idx}`
+                  }
+                  className={`rounded-xl border px-3 py-2 font-mono text-[11px] ${
                     frame.active
-                      ? 'border-pink-400/55 bg-pink-500/12 text-white'
+                      ? `${current.stackAction ? 'animate-node-pop ' : ''}border-pink-400/55 bg-pink-500/12 text-white`
                       : 'border-slate-800 bg-slate-950/70 text-slate-400'
                   }`}
                 >

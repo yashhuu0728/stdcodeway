@@ -320,6 +320,7 @@ export default function Terminal() {
   const [vizStepIndex, setVizStepIndex] = useState(0);
   const [vizPlaying, setVizPlaying] = useState(false);
   const [vizSpeedMs, setVizSpeedMs] = useState(850);
+  const [vizRunSeq, setVizRunSeq] = useState(0);
   const [domHighlightLine, setDomHighlightLine] = useState(null);
   const [editorScrollTop, setEditorScrollTop] = useState(0);
   const [showFsExplorer, setShowFsExplorer] = useState(true);
@@ -376,6 +377,29 @@ export default function Terminal() {
     return null;
   }, [vizOpen, activeRuntime, isWebRuntime, domHighlightLine, vizTrace, vizStepIndex]);
 
+  // Keep the active executing or hovered DOM line scrolled into view inside the editor
+  useEffect(() => {
+    if (activeVizLine === null || !editorTextRef.current) return;
+    const el = editorTextRef.current;
+    const lineHeight = 22;
+    const topPad = 12;
+    const lineTop = topPad + (activeVizLine - 1) * lineHeight;
+    const lineBottom = lineTop + lineHeight;
+    const viewTop = el.scrollTop;
+    const viewBottom = viewTop + el.clientHeight;
+    let nextScroll = null;
+    if (lineTop < viewTop + 8) {
+      nextScroll = Math.max(0, lineTop - lineHeight);
+    } else if (lineBottom > viewBottom - 8) {
+      nextScroll = Math.max(0, lineBottom - el.clientHeight + lineHeight);
+    }
+    if (nextScroll !== null) {
+      el.scrollTop = nextScroll;
+      if (editorGutterRef.current) editorGutterRef.current.scrollTop = nextScroll;
+      setEditorScrollTop(nextScroll);
+    }
+  }, [activeVizLine]);
+
   useEffect(() => {
     if (!vizOpen || !vizPlaying || !vizTrace?.steps?.length) return undefined;
     const total = vizTrace.steps.length;
@@ -385,11 +409,11 @@ export default function Terminal() {
         setVizStepIndex(total - 1);
         setVizPlaying(false);
       } else {
-        setVizStepIndex((prev) => prev + 1);
+        setVizStepIndex((prev) => Math.min(total - 1, prev + 1));
       }
     }, vizSpeedMs);
     return () => window.clearTimeout(timer);
-  }, [vizOpen, vizPlaying, vizTrace, vizStepIndex, vizSpeedMs]);
+  }, [vizOpen, vizPlaying, vizTrace, vizStepIndex, vizSpeedMs, vizRunSeq]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1318,22 +1342,38 @@ export default function Terminal() {
                 stepIndex={vizStepIndex}
                 isPlaying={vizPlaying}
                 speedMs={vizSpeedMs}
+                runSeq={vizRunSeq}
                 languageLabel={activeRuntimeLabel}
                 onStepChange={(idx) => {
+                  const total = vizTrace.steps.length;
                   setVizPlaying(false);
-                  setVizStepIndex(idx);
+                  setVizStepIndex(Math.max(0, Math.min(total - 1, idx)));
+                }}
+                onStepBack={() => {
+                  setVizPlaying(false);
+                  setVizStepIndex((prev) => Math.max(0, prev - 1));
+                }}
+                onStepForward={() => {
+                  const total = vizTrace.steps.length;
+                  setVizPlaying(false);
+                  setVizStepIndex((prev) => Math.min(total - 1, prev + 1));
                 }}
                 onTogglePlay={() => {
-                  if (vizStepIndex >= vizTrace.steps.length - 1) {
+                  const total = vizTrace.steps.length;
+                  if (vizPlaying) {
+                    setVizPlaying(false);
+                  } else if (vizStepIndex >= total - 1) {
+                    setVizRunSeq((n) => n + 1);
                     setVizStepIndex(0);
-                    setVizPlaying(true);
+                    setVizPlaying(total > 1);
                   } else {
-                    setVizPlaying((p) => !p);
+                    setVizPlaying(true);
                   }
                 }}
                 onSpeedChange={setVizSpeedMs}
                 onReset={() => {
                   setVizPlaying(false);
+                  setVizRunSeq((n) => n + 1);
                   setVizStepIndex(0);
                 }}
                 onClose={() => resetVizState(true)}
