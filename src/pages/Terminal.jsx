@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   Code2,
   CornerDownLeft,
+  Cpu,
   Eraser,
   FolderOpen,
+  HardDrive,
   Lightbulb,
   Play,
   RotateCcw,
@@ -18,6 +20,9 @@ import {
   Wand2,
 } from 'lucide-react';
 import ErrorBlastDiagnostic from '../components/ErrorBlastDiagnostic';
+import CodeMemoryVisualizer from '../components/visualizer/CodeMemoryVisualizer';
+import WebDomBoxVisualizer from '../components/visualizer/WebDomBoxVisualizer';
+import FsVisualExplorer from '../components/visualizer/FsVisualExplorer';
 import { PLAYGROUND_TEMPLATES } from '../data/playgroundTemplates';
 import { simulateCode } from '../utils/codeRunner';
 import { validateCodeStrict } from '../utils/strictValidator';
@@ -27,6 +32,8 @@ import {
 } from '../utils/terminalEngine';
 import { analyzeTerminalInput } from '../utils/terminalAssistant';
 import { analyzeCodeInput } from '../utils/codeAssistant';
+import { traceCodeExecution } from '../utils/codeVisualizer';
+import { diffFileSystems, parsePingAnimation } from '../utils/fsVisualizer';
 
 const RUNTIME_TABS = [
   { id: 'os', label: 'OS Commands' },
@@ -307,6 +314,18 @@ export default function Terminal() {
   const [assistantDismissedFor, setAssistantDismissedFor] = useState('');
   const [codeAssistantDismissedFor, setCodeAssistantDismissedFor] = useState('');
 
+  // Visualizer states (Code Memory Stepper, DOM/CSS Box Model, FS Explorer & Ping Flow)
+  const [vizOpen, setVizOpen] = useState(false);
+  const [vizTrace, setVizTrace] = useState(null);
+  const [vizStepIndex, setVizStepIndex] = useState(0);
+  const [vizPlaying, setVizPlaying] = useState(false);
+  const [vizSpeedMs, setVizSpeedMs] = useState(850);
+  const [domHighlightLine, setDomHighlightLine] = useState(null);
+  const [editorScrollTop, setEditorScrollTop] = useState(0);
+  const [showFsExplorer, setShowFsExplorer] = useState(true);
+  const [fsDiffs, setFsDiffs] = useState({ linux: null, windows: null });
+  const [pingVizMap, setPingVizMap] = useState({ linux: null, windows: null });
+
   const inputRef = useRef(null);
   const scrollEndRef = useRef(null);
   const editorGutterRef = useRef(null);
@@ -345,6 +364,32 @@ export default function Terminal() {
   const codeHintTheme = codeAssistantHint
     ? CODE_ASSISTANT_BADGE[codeAssistantHint.kind] || CODE_ASSISTANT_BADGE.syntax
     : null;
+
+  const isWebRuntime = activeRuntime === 'html' || activeRuntime === 'css';
+  const activeVizLine = useMemo(() => {
+    if (!vizOpen) return null;
+    if (activeRuntime === 'html') return domHighlightLine;
+    if (!isWebRuntime && vizTrace?.steps?.length) {
+      const idx = Math.max(0, Math.min(vizStepIndex, vizTrace.steps.length - 1));
+      return vizTrace.steps[idx]?.line || null;
+    }
+    return null;
+  }, [vizOpen, activeRuntime, isWebRuntime, domHighlightLine, vizTrace, vizStepIndex]);
+
+  useEffect(() => {
+    if (!vizOpen || !vizPlaying || !vizTrace?.steps?.length) return undefined;
+    const total = vizTrace.steps.length;
+    if (vizStepIndex >= total - 1) return undefined;
+    const timer = window.setTimeout(() => {
+      if (vizStepIndex + 1 >= total - 1) {
+        setVizStepIndex(total - 1);
+        setVizPlaying(false);
+      } else {
+        setVizStepIndex((prev) => prev + 1);
+      }
+    }, vizSpeedMs);
+    return () => window.clearTimeout(timer);
+  }, [vizOpen, vizPlaying, vizTrace, vizStepIndex, vizSpeedMs]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -408,6 +453,14 @@ export default function Terminal() {
     return () => window.removeEventListener('message', onMessage);
   }, [nodeSandbox.runId, activeCodeLines]);
 
+  const resetVizState = (closePanel = false) => {
+    setVizPlaying(false);
+    setVizTrace(null);
+    setVizStepIndex(0);
+    setDomHighlightLine(null);
+    if (closePanel) setVizOpen(false);
+  };
+
   const handleSwitchOs = (os) => {
     setActiveOs(os);
     setSearchParams({ os });
@@ -416,6 +469,7 @@ export default function Terminal() {
     setCodeAssistantDismissedFor('');
     setRuntimeError(null);
     setWebPreviewDoc('');
+    resetVizState(true);
     if (os === 'linux') {
       setActiveRuntime('os');
       setTimeout(() => inputRef.current?.focus(), 50);
@@ -434,11 +488,77 @@ export default function Terminal() {
     setRuntimeError(null);
     setWebPreviewDoc('');
     setCodeAssistantDismissedFor('');
+    resetVizState(true);
     if (rt === 'os') {
       setTimeout(() => inputRef.current?.focus(), 50);
     } else {
       setTimeout(() => editorTextRef.current?.focus(), 50);
     }
+  };
+
+  const handleVisualize = () => {
+    const entryId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    if (!activeCode.trim()) {
+      resetVizState(true);
+      setWebPreviewDoc('');
+      setBlastSeq((n) => n + 1);
+      setRuntimeError({
+        line: 1,
+        column: 1,
+        token: '',
+        codeLine: '',
+        kind: 'EmptyError',
+        message: 'The editor is blank.',
+        hint: `Write some ${activeRuntimeLabel} code from scratch before visualizing.`,
+      });
+      return;
+    }
+
+    const validation = validateCodeStrict(activeRuntime, activeCode);
+    if (!validation.ok) {
+      resetVizState(true);
+      setWebPreviewDoc('');
+      setBlastSeq((n) => n + 1);
+      setRuntimeError(validation.error);
+      setLogs((prev) => ({
+        ...prev,
+        [activeOs]: [
+          ...prev[activeOs],
+          {
+            id: `${entryId}-err`,
+            type: 'stderr',
+            text: `✖ Visualize halted [${validation.error.kind}] on Line ${validation.error.line}, Col ${validation.error.column}: ${validation.error.message}`,
+          },
+        ],
+      }));
+      return;
+    }
+
+    setRuntimeError(null);
+    if (activeRuntime === 'html') {
+      const css = PLAYGROUND_TEMPLATES.html.tiers.basics.companionCss || '';
+      setWebPreviewDoc(`<!doctype html><html><head><style>${css}</style></head><body>${activeCode}</body></html>`);
+      setVizOpen(true);
+      return;
+    }
+    if (activeRuntime === 'css') {
+      const html = PLAYGROUND_TEMPLATES.css.tiers.basics.companionHtml || '';
+      setWebPreviewDoc(`<!doctype html><html><head><style>${activeCode}</style></head><body>${html}</body></html>`);
+      setVizOpen(true);
+      return;
+    }
+
+    const traced = traceCodeExecution(activeRuntime, activeCode);
+    if (!traced.ok) {
+      resetVizState(true);
+      setBlastSeq((n) => n + 1);
+      setRuntimeError(traced.error);
+      return;
+    }
+    setVizTrace(traced);
+    setVizStepIndex(0);
+    setVizPlaying(false);
+    setVizOpen(true);
   };
 
   const applyCodeSuggestion = () => {
@@ -448,6 +568,7 @@ export default function Terminal() {
     setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: nextCode }));
     setRuntimeError(null);
     setCodeAssistantDismissedFor('');
+    resetVizState(false);
     setTimeout(() => {
       const el = editorTextRef.current;
       if (!el) return;
@@ -475,12 +596,25 @@ export default function Terminal() {
 
   const runCommand = (rawCmd) => {
     const cmdText = rawCmd ?? input;
+    const prevFs = currentSession.fs;
     const result = executeTerminalCommand(cmdText, currentSession);
+    const fsDiff = diffFileSystems(prevFs, result.state.fs, activeOs);
+    const pingData = parsePingAnimation(cmdText, result.stdout, activeOs);
 
     setSessions((prev) => ({
       ...prev,
       [activeOs]: result.state,
     }));
+    setFsDiffs((prev) => ({
+      ...prev,
+      [activeOs]: fsDiff.hasChanges ? fsDiff : null,
+    }));
+    if (pingData) {
+      setPingVizMap((prev) => ({
+        ...prev,
+        [activeOs]: pingData,
+      }));
+    }
 
     if (result.clear) {
       setLogs((prev) => ({
@@ -698,11 +832,14 @@ export default function Terminal() {
       ...prev,
       [activeOs]: [makeWelcomeEntry(activeOs)],
     }));
+    setFsDiffs((prev) => ({ ...prev, [activeOs]: null }));
+    setPingVizMap((prev) => ({ ...prev, [activeOs]: null }));
     setInput('');
     setHistoryCursor(-1);
     setAssistantDismissedFor('');
     setRuntimeError(null);
     setWebPreviewDoc('');
+    resetVizState(true);
     if (activeRuntime === 'os') inputRef.current?.focus();
   };
 
@@ -776,11 +913,26 @@ export default function Terminal() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="hidden items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 backdrop-blur-md sm:inline-flex dark:text-emerald-300">
             <Bot className="h-3.5 w-3.5" />
             AI Assistant: On
           </span>
+          {activeRuntime === 'os' && (
+            <button
+              id="terminal-explorer-toggle-btn"
+              type="button"
+              onClick={() => setShowFsExplorer((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold backdrop-blur-md transition-colors ${
+                showFsExplorer
+                  ? 'border-sky-400/50 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                  : 'border-slate-200/80 bg-white/80 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200'
+              }`}
+            >
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>Explorer</span>
+            </button>
+          )}
           <button
             id="terminal-clear-btn"
             type="button"
@@ -945,11 +1097,25 @@ export default function Terminal() {
                     setRuntimeError(null);
                     setWebPreviewDoc('');
                     setCodeAssistantDismissedFor('');
+                    resetVizState(true);
                     editorTextRef.current?.focus();
                   }}
                   className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-800"
                 >
                   Reset
+                </button>
+                <button
+                  id="terminal-runtime-visualize-btn"
+                  type="button"
+                  onClick={handleVisualize}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                    vizOpen
+                      ? 'bg-gradient-to-r from-sky-500 via-indigo-500 to-pink-500 text-white shadow-sm shadow-sky-500/25'
+                      : 'border border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                  }`}
+                >
+                  <Cpu className="h-3.5 w-3.5" />
+                  {isWebRuntime ? 'Visualize DOM/CSS' : 'Visualize / Debug'}
                 </button>
                 <button
                   id="terminal-runtime-run-btn"
@@ -963,76 +1129,99 @@ export default function Terminal() {
               </div>
             </div>
 
-            <div className="relative flex h-[210px]">
+            <div className="relative flex h-[220px] overflow-hidden">
               <div
                 ref={editorGutterRef}
                 aria-hidden="true"
-                className="w-10 shrink-0 select-none overflow-hidden border-r border-slate-800 bg-slate-950/60 py-3 text-right font-mono text-xs leading-relaxed text-slate-600"
+                className="w-10 shrink-0 select-none overflow-hidden border-r border-slate-800 bg-slate-950/60 py-3 text-right font-mono text-xs leading-[22px] text-slate-600"
               >
                 {activeCodeLines.map((_, idx) => {
                   const ln = idx + 1;
+                  const isViz = activeVizLine === ln;
                   const isErr =
                     runtimeError?.line === ln || codeAssistantHint?.line === ln;
                   return (
                     <div
                       key={ln}
-                      className={`h-[1.625em] pr-2 ${isErr ? 'bg-rose-500/25 font-bold text-rose-300' : ''}`}
+                      className={`h-[22px] pr-2 transition-colors ${
+                        isViz
+                          ? 'bg-sky-500/35 font-extrabold text-sky-100'
+                          : isErr
+                            ? 'bg-rose-500/25 font-bold text-rose-300'
+                            : ''
+                      }`}
                     >
                       {ln}
                     </div>
                   );
                 })}
               </div>
-              <textarea
-                ref={editorTextRef}
-                id="terminal-runtime-editor"
-                aria-label={`${activeRuntimeLabel} code inside ${activeOs} terminal`}
-                value={activeCode}
-                wrap="off"
-                spellCheck={false}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                placeholder={
-                  RUNTIME_PLACEHOLDERS[activeRuntime] ||
-                  'Start typing code from scratch...'
-                }
-                onScroll={() => {
-                  if (editorGutterRef.current && editorTextRef.current) {
-                    editorGutterRef.current.scrollTop = editorTextRef.current.scrollTop;
+              <div className="relative flex-1 overflow-hidden">
+                {activeVizLine !== null && (
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      top: `${12 + (activeVizLine - 1) * 22 - editorScrollTop}px`,
+                    }}
+                    className="pointer-events-none absolute inset-x-0 h-[22px] border-l-2 border-sky-400 bg-sky-400/18 transition-all duration-150"
+                  />
+                )}
+                <textarea
+                  ref={editorTextRef}
+                  id="terminal-runtime-editor"
+                  aria-label={`${activeRuntimeLabel} code inside ${activeOs} terminal`}
+                  value={activeCode}
+                  wrap="off"
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  placeholder={
+                    RUNTIME_PLACEHOLDERS[activeRuntime] ||
+                    'Start typing code from scratch...'
                   }
-                }}
-                onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                    e.preventDefault();
-                    runRuntimeCode();
-                    return;
-                  }
-                  if (e.key === 'Tab' && !e.shiftKey) {
-                    e.preventDefault();
-                    if (codeAssistantHint?.fixedCode) {
-                      applyCodeSuggestion();
+                  onScroll={(e) => {
+                    const top = e.currentTarget.scrollTop;
+                    setEditorScrollTop(top);
+                    if (editorGutterRef.current) {
+                      editorGutterRef.current.scrollTop = top;
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      runRuntimeCode();
                       return;
                     }
-                    // Insert 2 spaces when no active AI fix is waiting
-                    const el = e.currentTarget;
-                    const start = el.selectionStart;
-                    const end = el.selectionEnd;
-                    const nextVal = `${activeCode.slice(0, start)}  ${activeCode.slice(end)}`;
-                    setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: nextVal }));
-                    setTimeout(() => {
-                      el.setSelectionRange(start + 2, start + 2);
-                    }, 0);
-                  }
-                }}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: v }));
-                  if (runtimeError) setRuntimeError(null);
-                  setCodeAssistantDismissedFor('');
-                }}
-                className="code-input custom-scroll h-full flex-1 resize-none overflow-auto bg-transparent px-4 py-3 font-mono text-xs leading-relaxed text-slate-100 placeholder:text-slate-600 focus:outline-none sm:text-sm"
-              />
+                    if (e.key === 'Tab' && !e.shiftKey) {
+                      e.preventDefault();
+                      if (codeAssistantHint?.fixedCode) {
+                        applyCodeSuggestion();
+                        return;
+                      }
+                      // Insert 2 spaces when no active AI fix is waiting
+                      const el = e.currentTarget;
+                      const start = el.selectionStart;
+                      const end = el.selectionEnd;
+                      const nextVal = `${activeCode.slice(0, start)}  ${activeCode.slice(end)}`;
+                      setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: nextVal }));
+                      setTimeout(() => {
+                        el.setSelectionRange(start + 2, start + 2);
+                      }, 0);
+                    }
+                  }}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setRuntimeCode((prev) => ({ ...prev, [activeRuntime]: v }));
+                    if (runtimeError) setRuntimeError(null);
+                    setCodeAssistantDismissedFor('');
+                    if (!isWebRuntime && vizTrace) {
+                      resetVizState(false);
+                    }
+                  }}
+                  className="code-input custom-scroll relative z-10 h-full w-full resize-none overflow-auto bg-transparent px-4 py-3 font-mono text-xs leading-[22px] text-slate-100 placeholder:text-slate-600 focus:outline-none sm:text-sm sm:leading-[22px]"
+                />
+              </div>
             </div>
 
             {/* LIVE INLINE AI CODE ASSISTANT BOT (ALL LANGUAGES) */}
@@ -1117,9 +1306,57 @@ export default function Terminal() {
               <div className="flex items-center gap-1.5 border-t border-slate-800/70 px-4 py-2 text-[11px] text-emerald-400/85">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                 <span>
-                  Syntax looks valid for {activeRuntimeLabel} — press Ctrl+Enter or click Run.
+                  Syntax looks valid for {activeRuntimeLabel} — press Ctrl+Enter to Run or click Visualize.
                 </span>
               </div>
+            )}
+
+            {/* INTERACTIVE CODE VISUALIZER & MEMORY STEPPER (C, C++, Java, Python, JS) */}
+            {vizOpen && !isWebRuntime && vizTrace && (
+              <CodeMemoryVisualizer
+                trace={vizTrace}
+                stepIndex={vizStepIndex}
+                isPlaying={vizPlaying}
+                speedMs={vizSpeedMs}
+                languageLabel={activeRuntimeLabel}
+                onStepChange={(idx) => {
+                  setVizPlaying(false);
+                  setVizStepIndex(idx);
+                }}
+                onTogglePlay={() => {
+                  if (vizStepIndex >= vizTrace.steps.length - 1) {
+                    setVizStepIndex(0);
+                    setVizPlaying(true);
+                  } else {
+                    setVizPlaying((p) => !p);
+                  }
+                }}
+                onSpeedChange={setVizSpeedMs}
+                onReset={() => {
+                  setVizPlaying(false);
+                  setVizStepIndex(0);
+                }}
+                onClose={() => resetVizState(true)}
+              />
+            )}
+
+            {/* LIVE DOM TREE & CSS BOX MODEL VISUALIZER (HTML & CSS) */}
+            {vizOpen && isWebRuntime && (
+              <WebDomBoxVisualizer
+                mode={activeRuntime}
+                htmlCode={
+                  activeRuntime === 'html'
+                    ? activeCode
+                    : PLAYGROUND_TEMPLATES.css.tiers.basics.companionHtml || ''
+                }
+                cssCode={
+                  activeRuntime === 'css'
+                    ? activeCode
+                    : PLAYGROUND_TEMPLATES.html.tiers.basics.companionCss || ''
+                }
+                onHighlightLine={setDomHighlightLine}
+                onClose={() => resetVizState(true)}
+              />
             )}
           </div>
         )}
@@ -1397,6 +1634,21 @@ export default function Terminal() {
           <div ref={scrollEndRef} />
         </div>
       </div>
+
+      {/* Live Virtual File System & Ping Packet Flow Visualizer (Linux Bash & Windows CMD) */}
+      {activeRuntime === 'os' && showFsExplorer && (
+        <FsVisualExplorer
+          os={activeOs}
+          fs={currentSession.fs}
+          cwd={currentSession.cwd}
+          fsDiff={fsDiffs[activeOs]}
+          pingViz={pingVizMap[activeOs]}
+          onRunCommand={(cmd) => runCommand(cmd)}
+          onDismissPing={() =>
+            setPingVizMap((prev) => ({ ...prev, [activeOs]: null }))
+          }
+        />
+      )}
 
       {/* Quick Practice Commands */}
       {activeRuntime === 'os' && (
