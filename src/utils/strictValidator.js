@@ -675,6 +675,7 @@ function validateJava(code, lines, maskedLines) {
 
 const C_TYPOS = [
   ['#inlcude', '#include'], ['#inclde', '#include'], ['#incude', '#include'],
+  ['pirntf', 'printf'], ['pritnf', 'printf'], ['prntf', 'printf'],
   ['prinf', 'printf'], ['pintf', 'printf'], ['printff', 'printf'], ['scanff', 'scanf'],
   ['retrun', 'return'], ['whlie', 'while'], ['mian', 'main'], ['voiid', 'void'],
 ];
@@ -951,6 +952,14 @@ function validateHtml(code, lines) {
           );
         }
       } else if (!isSelfClosing && !VOID_HTML_TAGS.has(tagName)) {
+        if (tagName === 'style' || tagName === 'script') {
+          const closeRe = new RegExp(`<\\/${tagName}\\s*>`, 'i');
+          const closeMatch = code.slice(closeIdx + 1).match(closeRe);
+          if (closeMatch) {
+            i = closeIdx + 1 + closeMatch.index + closeMatch[0].length;
+            continue;
+          }
+        }
         stack.push({ tag: tagName, line, col });
       }
       i = closeIdx + 1;
@@ -975,8 +984,9 @@ function validateHtml(code, lines) {
 }
 
 const CSS_PROP_TYPOS = {
-  colr: 'color', cloor: 'color', backround: 'background', backgroud: 'background',
-  'background-colr': 'background-color', pading: 'padding', paddng: 'padding',
+  colr: 'color', cloor: 'color', backround: 'background', backgroud: 'background', backgroung: 'background', bckground: 'background',
+  'background-colr': 'background-color', 'backgroung-color': 'background-color', 'backgroud-color': 'background-color',
+  pading: 'padding', paddng: 'padding',
   margn: 'margin', mrgin: 'margin', dispaly: 'display', disply: 'display',
   'font-siz': 'font-size', 'font-wieght': 'font-weight', boder: 'border',
   widht: 'width', heigth: 'height', positoin: 'position', 'align-item': 'align-items',

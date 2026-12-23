@@ -27,6 +27,7 @@ import FsVisualExplorer from '../components/visualizer/FsVisualExplorer';
 import { PLAYGROUND_TEMPLATES } from '../data/playgroundTemplates';
 import { simulateCode } from '../utils/codeRunner';
 import { validateCodeStrict } from '../utils/strictValidator';
+import { buildJsSandboxDoc, buildWebPreviewDoc } from '../utils/webPreview';
 import {
   createInitialTerminalState,
   executeTerminalCommand,
@@ -95,46 +96,6 @@ function getRuntimeShellCmd(os, runtime) {
     return os === 'windows' ? 'start index.html (strict preview)' : 'xdg-open index.html (strict preview)';
   }
   return os === 'windows' ? 'validate styles.css & preview' : 'css-check styles.css && preview';
-}
-
-function buildNodeSandboxDoc(userCode, runId) {
-  const safeCode = userCode.replace(/<\/script>/gi, '<\\/script>');
-  return `<!doctype html>
-<html>
-  <body>
-    <script>
-      (function () {
-        const runId = ${runId};
-        const formatArg = (val) => {
-          if (typeof val === 'string') return val;
-          if (val === undefined) return 'undefined';
-          if (val === null) return 'null';
-          if (typeof val === 'object') {
-            try { return JSON.stringify(val); } catch { return String(val); }
-          }
-          return String(val);
-        };
-        const post = (kind, text) => {
-          parent.postMessage({ source: 'stdcodeway-term-node', runId, kind, text }, '*');
-        };
-        console.log = (...args) => post('log', args.map(formatArg).join(' '));
-        console.warn = (...args) => post('warn', args.map(formatArg).join(' '));
-        console.error = (...args) => post('error', args.map(formatArg).join(' '));
-        try {
-          ${safeCode}
-        } catch (err) {
-          post('runtime-error', JSON.stringify({
-            name: err && err.name ? err.name : 'RuntimeError',
-            message: err && err.message ? err.message : String(err),
-            stack: err && err.stack ? err.stack : '',
-          }));
-        } finally {
-          post('done', '');
-        }
-      })();
-    </script>
-  </body>
-</html>`;
 }
 
 const QUICK_COMMANDS = {
@@ -468,14 +429,25 @@ export default function Terminal() {
 
     setRuntimeError(null);
     if (activeRuntime === 'html') {
-      const css = PLAYGROUND_TEMPLATES.html.tiers.basics.companionCss || '';
-      setWebPreviewDoc(`<!doctype html><html><head><style>${css}</style></head><body>${activeCode}</body></html>`);
+      setWebPreviewDoc(
+        buildWebPreviewDoc({
+          mode: 'html',
+          htmlCode: activeCode,
+          allowCompanionCss: false,
+        })
+      );
       setVizOpen(true);
       return;
     }
     if (activeRuntime === 'css') {
       const html = PLAYGROUND_TEMPLATES.css.tiers.basics.companionHtml || '';
-      setWebPreviewDoc(`<!doctype html><html><head><style>${activeCode}</style></head><body>${html}</body></html>`);
+      setWebPreviewDoc(
+        buildWebPreviewDoc({
+          mode: 'css',
+          cssCode: activeCode,
+          companionHtml: html,
+        })
+      );
       setVizOpen(true);
       return;
     }
@@ -631,13 +603,18 @@ export default function Terminal() {
     }));
 
     if (activeRuntime === 'html') {
-      const css = PLAYGROUND_TEMPLATES.html.tiers.basics.companionCss || '';
-      setWebPreviewDoc(`<!doctype html><html><head><style>${css}</style></head><body>${activeCode}</body></html>`);
+      setWebPreviewDoc(
+        buildWebPreviewDoc({
+          mode: 'html',
+          htmlCode: activeCode,
+          allowCompanionCss: false,
+        })
+      );
       setLogs((prev) => ({
         ...prev,
         [activeOs]: [
           ...prev[activeOs],
-          { id: `${entryId}-out`, type: 'stdout', text: '✔ Strict HTML validation passed — live preview rendered below.' },
+          { id: `${entryId}-out`, type: 'stdout', text: '✔ Strict HTML validation passed — full browser preview rendered below.' },
         ],
       }));
       return;
@@ -645,12 +622,18 @@ export default function Terminal() {
 
     if (activeRuntime === 'css') {
       const html = PLAYGROUND_TEMPLATES.css.tiers.basics.companionHtml || '';
-      setWebPreviewDoc(`<!doctype html><html><head><style>${activeCode}</style></head><body>${html}</body></html>`);
+      setWebPreviewDoc(
+        buildWebPreviewDoc({
+          mode: 'css',
+          cssCode: activeCode,
+          companionHtml: html,
+        })
+      );
       setLogs((prev) => ({
         ...prev,
         [activeOs]: [
           ...prev[activeOs],
-          { id: `${entryId}-out`, type: 'stdout', text: '✔ Strict CSS validation passed — styled preview rendered below.' },
+          { id: `${entryId}-out`, type: 'stdout', text: '✔ Strict CSS validation passed — styled browser preview rendered below.' },
         ],
       }));
       return;
@@ -663,7 +646,7 @@ export default function Terminal() {
       nodeTargetOsRef.current = activeOs;
       setNodeSandbox({
         runId: nextId,
-        srcDoc: buildNodeSandboxDoc(activeCode, nextId),
+        srcDoc: buildJsSandboxDoc(activeCode, nextId, 'stdcodeway-term-node'),
       });
       return;
     }
@@ -1241,8 +1224,8 @@ export default function Terminal() {
               <iframe
                 title={`Terminal ${activeRuntime} preview`}
                 srcDoc={webPreviewDoc}
-                sandbox="allow-scripts"
-                className="h-[220px] w-full border-0 bg-white"
+                sandbox="allow-scripts allow-modals"
+                className="h-[260px] w-full border-0 bg-white"
               />
             </div>
           )}

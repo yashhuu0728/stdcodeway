@@ -544,7 +544,18 @@ const HTML_ATTR_TYPOS = {
   naem: 'name',
   onclck: 'onclick', onlcick: 'onclick',
   widht: 'width', heigth: 'height',
+  bgcolr: 'bgcolor', bgcolour: 'bgcolor', bgcolro: 'bgcolor', bgclor: 'bgcolor', bcolor: 'bgcolor', backgcolor: 'bgcolor',
+  txtcolor: 'text', cellpading: 'cellpadding', cellspacng: 'cellspacing', alignn: 'align', bordr: 'border',
 };
+
+const VALID_HTML_ATTRS = [
+  'href', 'src', 'class', 'id', 'style', 'alt', 'title', 'type', 'value', 'name',
+  'placeholder', 'onclick', 'onsubmit', 'onchange', 'width', 'height', 'bgcolor',
+  'color', 'text', 'link', 'vlink', 'alink', 'align', 'valign', 'border',
+  'cellpadding', 'cellspacing', 'colspan', 'rowspan', 'for', 'target', 'rel',
+  'lang', 'charset', 'content', 'required', 'disabled', 'checked', 'selected',
+  'method', 'action', 'rows', 'cols', 'min', 'max', 'step', 'size', 'face',
+];
 
 function analyzeHtml(code) {
   const stack = [];
@@ -728,7 +739,7 @@ function analyzeHtml(code) {
         });
       }
 
-      // Check common attribute typos on opening tags
+      // Check common & fuzzy attribute typos + inline style="..." CSS property typos on opening tags
       if (!isClosing) {
         const attrPartStart = nameStartInRaw + origTagName.length;
         const attrPart = rawTag.slice(attrPartStart);
@@ -737,8 +748,17 @@ function analyzeHtml(code) {
         while ((am = attrRe.exec(attrPart)) !== null) {
           const origAttr = am[1];
           const lowAttr = origAttr.toLowerCase();
-          if (HTML_ATTR_TYPOS[lowAttr]) {
-            const fixedAttr = HTML_ATTR_TYPOS[lowAttr];
+          let fixedAttr = HTML_ATTR_TYPOS[lowAttr] || null;
+          if (
+            !fixedAttr &&
+            !lowAttr.startsWith('data-') &&
+            !lowAttr.startsWith('aria-') &&
+            !VALID_HTML_ATTRS.includes(lowAttr) &&
+            lowAttr.length >= 4
+          ) {
+            fixedAttr = findClosest(lowAttr, VALID_HTML_ATTRS, 2);
+          }
+          if (fixedAttr && fixedAttr !== lowAttr) {
             const absStart = i + 1 + attrPartStart + am.index + 1;
             const patch = replaceRange(code, absStart, absStart + origAttr.length, fixedAttr);
             return makeHint(code, {
@@ -746,11 +766,43 @@ function analyzeHtml(code) {
               line,
               column: col + 1 + attrPartStart + am.index + 1,
               token: origAttr,
-              reason: `Line ${line}: Typo in HTML attribute \`${origAttr}\`. Did you mean \`${fixedAttr}\`?`,
+              reason: `Line ${line}: Unknown HTML attribute \`${origAttr}\`. Did you mean "${fixedAttr}"?`,
               suggestion: fixedAttr,
               tip: `Misspelled attributes like \`${origAttr}\` are silently ignored by browsers.`,
               ...patch,
             });
+          }
+        }
+
+        // Inspect inline style="..." declarations for CSS typos like style="backgroung: red"
+        const styleValMatch = attrPart.match(/\bstyle\s*=\s*(["'])([\s\S]*?)\1/i);
+        if (styleValMatch) {
+          const styleBody = styleValMatch[2];
+          const bodyRelStart = attrPart.indexOf(styleValMatch[0]) + styleValMatch[0].indexOf(styleBody);
+          const declRe = /([a-zA-Z-]+)\s*:/g;
+          let dm;
+          while ((dm = declRe.exec(styleBody)) !== null) {
+            const origProp = dm[1];
+            const lowProp = origProp.toLowerCase();
+            let fixedProp = CSS_PROP_TYPOS[lowProp] || null;
+            if (!fixedProp && !lowProp.startsWith('--') && !COMMON_CSS_PROPS.includes(lowProp) && lowProp.length >= 4) {
+              fixedProp = findClosest(lowProp, COMMON_CSS_PROPS, 2);
+            }
+            if (fixedProp && fixedProp !== lowProp) {
+              const absStart = i + 1 + attrPartStart + bodyRelStart + dm.index;
+              const p = indexToLineCol(code, absStart);
+              const patch = replaceRange(code, absStart, absStart + origProp.length, fixedProp);
+              return makeHint(code, {
+                kind: 'typo',
+                line: p.line,
+                column: p.col,
+                token: origProp,
+                reason: `Line ${p.line}: Unknown CSS property \`${origProp}\` inside inline style. Did you mean "${fixedProp}"?`,
+                suggestion: fixedProp,
+                tip: 'Browsers ignore misspelled CSS properties inside style="...".',
+                ...patch,
+              });
+            }
           }
         }
       }
@@ -797,6 +849,45 @@ function analyzeHtml(code) {
           });
         }
       } else if (!isSelfClosing && !VOID_HTML_TAGS.has(tagName)) {
+        // For <style> and <script>, jump to the matching closing tag so CSS/JS comparisons (<, >)
+        // never break HTML parsing — and live-check <style> CSS properties for typos!
+        if (tagName === 'style' || tagName === 'script') {
+          const closeRe = new RegExp(`<\\/${tagName}\\s*>`, 'i');
+          const restAfterOpen = code.slice(closeIdx + 1);
+          const closeMatch = restAfterOpen.match(closeRe);
+          if (closeMatch) {
+            const innerStart = closeIdx + 1;
+            const innerEnd = innerStart + closeMatch.index;
+            if (tagName === 'style') {
+              const cssInner = code.slice(innerStart, innerEnd);
+              const cssLines = cssInner.split('\n');
+              const cssOffsets = getLineOffsets(cssInner);
+              const cssMasked = maskStringsAndComments(cssInner, 'css').split('\n');
+              const cssHint = analyzeCss(cssInner, cssLines, cssMasked, cssOffsets);
+              if (cssHint && cssHint.token) {
+                const absLineOffset = indexToLineCol(code, innerStart).line - 1;
+                const relIdx = cssInner.indexOf(cssHint.token);
+                if (relIdx !== -1 && cssHint.fixedCode) {
+                  const fullFixed = code.slice(0, innerStart) + cssHint.fixedCode + code.slice(innerEnd);
+                  const absPos = indexToLineCol(code, innerStart + relIdx);
+                  return makeHint(code, {
+                    kind: cssHint.kind,
+                    line: absPos.line,
+                    column: absPos.col,
+                    token: cssHint.token,
+                    reason: cssHint.reason.replace(/^Line \d+:/, `Line ${absLineOffset + cssHint.line}:`),
+                    suggestion: cssHint.suggestion,
+                    tip: cssHint.tip,
+                    fixedCode: fullFixed,
+                    cursorOffset: innerStart + (cssHint.cursorOffset ?? relIdx),
+                  });
+                }
+              }
+            }
+            i = innerEnd + closeMatch[0].length;
+            continue;
+          }
+        }
         stack.push({ tag: tagName, line, col });
       }
 
@@ -831,8 +922,9 @@ function analyzeHtml(code) {
 
 const CSS_PROP_TYPOS = {
   colr: 'color', cloor: 'color', colour: 'color',
-  backround: 'background', backgroud: 'background',
-  'background-colr': 'background-color', 'backgroud-color': 'background-color',
+  backround: 'background', backgroud: 'background', backgroung: 'background', bckground: 'background',
+  'background-colr': 'background-color', 'backgroud-color': 'background-color', 'backgroung-color': 'background-color', 'backround-color': 'background-color',
+  'font-clor': 'color', 'text-color': 'color',
   pading: 'padding', paddng: 'padding',
   margn: 'margin', mrgin: 'margin',
   dispaly: 'display', disply: 'display',
@@ -1113,10 +1205,10 @@ function checkTypoList(code, lines, maskedLines, lineOffsets, typos, langLabel, 
 // ---------------------------------------------------------------------------
 
 const PY_TYPOS = [
-  ['pritn', 'print'], ['prnt', 'print'], ['prnit', 'print'], ['pint', 'print'],
-  ['Print', 'print'], ['rnage', 'range'], ['ragne', 'range'], ['whlie', 'while'],
-  ['retrun', 'return'], ['improt', 'import'], ['calss', 'class'], ['Treu', 'True'],
-  ['Fales', 'False'], ['Nnoe', 'None'], ['eliff', 'elif'], ['esle', 'else'],
+  ['pritn', 'print'], ['prnt', 'print'], ['prnit', 'print'], ['pirnt', 'print'], ['pint', 'print'],
+  ['Print', 'print'], ['rnage', 'range'], ['ragne', 'range'], ['raange', 'range'], ['whlie', 'while'],
+  ['retrun', 'return'], ['retunr', 'return'], ['improt', 'import'], ['impotr', 'import'], ['calss', 'class'],
+  ['Treu', 'True'], ['Fales', 'False'], ['Nnoe', 'None'], ['eliff', 'elif'], ['esle', 'else'],
   ['dfe', 'def'], ['ture', 'True'], ['flase', 'False'], ['intput', 'input'],
   ['inpt', 'input'], ['lengh', 'len'], ['lenth', 'len'], ['fomr', 'from'],
 ];
@@ -1510,8 +1602,8 @@ function analyzeJava(code, lines, maskedLines, lineOffsets) {
 const C_TYPOS = [
   ['#inlcude', '#include'], ['#inclde', '#include'], ['#incude', '#include'],
   ['#includ', '#include'], ['<stido.h>', '<stdio.h>'], ['<stdi.h>', '<stdio.h>'],
-  ['prinf', 'printf'], ['pintf', 'printf'], ['printff', 'printf'], ['prntf', 'printf'],
-  ['scanff', 'scanf'], ['scnaf', 'scanf'], ['retrun', 'return'], ['whlie', 'while'],
+  ['pirntf', 'printf'], ['pritnf', 'printf'], ['prinf', 'printf'], ['pintf', 'printf'], ['printff', 'printf'], ['prntf', 'printf'],
+  ['scanff', 'scanf'], ['scnaf', 'scanf'], ['retrun', 'return'], ['retunr', 'return'], ['whlie', 'while'],
   ['mian', 'main'], ['voiid', 'void'], ['itn', 'int'], ['flaot', 'float'], ['doubel', 'double'],
 ];
 
@@ -1555,8 +1647,9 @@ const CPP_TYPOS = [
   ['#inlcude', '#include'], ['#inclde', '#include'], ['#incude', '#include'],
   ['#includ', '#include'], ['<iostrem>', '<iostream>'], ['<iosteram>', '<iostream>'],
   ['<iostram>', '<iostream>'], ['namesapce', 'namespace'], ['namspace', 'namespace'],
-  ['cuot', 'cout'], ['coot', 'cout'], ['endll', 'endl'], ['std::end1', 'std::endl'],
-  ['stdd::', 'std::'], ['retrun', 'return'], ['stirng', 'string'], ['whlie', 'while'],
+  ['pirntf', 'printf'], ['pritnf', 'printf'], ['prntf', 'printf'],
+  ['cuot', 'cout'], ['coot', 'cout'], ['coutt', 'cout'], ['endll', 'endl'], ['std::end1', 'std::endl'],
+  ['stdd::', 'std::'], ['retrun', 'return'], ['retunr', 'return'], ['stirng', 'string'], ['whlie', 'while'],
   ['vectr', 'vector'], ['mian', 'main'], ['usign', 'using'], ['itn', 'int'],
 ];
 

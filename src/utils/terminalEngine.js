@@ -434,7 +434,7 @@ export function createInitialTerminalState(os) {
         PATH: 'C:\\Windows\\System32;C:\\Windows;C:\\MinGW\\bin;C:\\Java\\jdk-21\\bin;C:\\Python312;C:\\Program Files\\nodejs',
         PROMPT: '$P$G',
       },
-      installedPackages: ['numpy', 'pandas', 'requests', 'flask', 'pytest', 'pillow'],
+      installedPackages: ['numpy', 'pandas', 'scipy', 'matplotlib', 'requests', 'flask', 'pytest', 'pillow', 'sympy'],
       npmPackages: ['express', 'react', 'vite', 'axios', 'lodash', 'dotenv'],
       history: [],
     };
@@ -2007,7 +2007,7 @@ function executeWindowsCommand(rawLine, state) {
       const langId = cmd === 'g++' ? 'cpp' : 'c';
       const ver = cmd === 'g++' ? 'g++ (MinGW-w64) 14.2.0' : 'gcc (MinGW-w64) 14.2.0';
       if (args.includes('--version') || args.includes('-v') || args.includes('-V')) {
-        return wrapOutput(`${ver}\nStandard libraries pre-loaded: stdio.h, stdlib.h, string.h, math.h, iostream, vector, algorithm`);
+        return wrapOutput(`${ver}\nStandard libraries pre-loaded: stdio.h, stdlib.h, math.h, string.h, iostream, cmath, string, vector, algorithm (STL)`);
       }
       const src = args.find((a) => /\.(c|cpp|cc)$/i.test(a));
       if (!src) {
@@ -2034,7 +2034,7 @@ function executeWindowsCommand(rawLine, state) {
 
     case 'javac': {
       if (args.includes('-version') || args.includes('--version')) {
-        return wrapOutput('javac 21.0.5 (Eclipse Temurin JDK)');
+        return wrapOutput('javac 21.0.5 (Eclipse Temurin JDK — java.lang, java.util, java.io, Scanner, Collections ready)');
       }
       const src = args.find((a) => /\.java$/i.test(a));
       if (!src) return wrapOutput('javac 21.0.5 — Usage: javac Projects\\Main.java (or switch to the Java runtime tab above).');
@@ -2050,7 +2050,7 @@ function executeWindowsCommand(rawLine, state) {
 
     case 'java': {
       if (args.includes('-version') || args.includes('--version')) {
-        return wrapOutput('openjdk version "21.0.5" 2026-10-15\nOpenJDK Runtime Environment (build 21.0.5+11)');
+        return wrapOutput('openjdk version "21.0.5" 2026-10-15\nOpenJDK Runtime Environment (java.lang, java.util, java.io, OOP & collections pre-loaded)');
       }
       const target = args.find((a) => !a.startsWith('-'));
       if (!target) return wrapOutput('Java JDK 21 ready — Run `java Projects\\Main.java` or switch to the Java (JDK) runtime tab above.');
@@ -2069,7 +2069,7 @@ function executeWindowsCommand(rawLine, state) {
     case 'python':
     case 'python3': {
       if (args.includes('--version') || args.includes('-V')) {
-        return wrapOutput('Python 3.12.7 (with numpy, pandas, requests, flask, pytest pre-loaded)');
+        return wrapOutput('Python 3.12.7 (stdlib: math, random, datetime, json, re, statistics + numpy, pandas, scipy, matplotlib, requests, flask, pytest, pillow, sympy)');
       }
       const cIdx = args.indexOf('-c');
       if (cIdx !== -1 && args[cIdx + 1]) {
@@ -2089,7 +2089,7 @@ function executeWindowsCommand(rawLine, state) {
 
     case 'pip':
     case 'pip3': {
-      const pkgs = state.installedPackages || ['numpy', 'pandas', 'requests', 'flask', 'pytest', 'pillow'];
+      const pkgs = state.installedPackages || ['numpy', 'pandas', 'scipy', 'matplotlib', 'requests', 'flask', 'pytest', 'pillow', 'sympy'];
       const sub = (args[0] || '').toLowerCase();
       if (sub === '--version' || sub === '-v') return wrapOutput('pip 24.3 from C:\\Python312\\Lib\\site-packages\\pip (python 3.12)');
       if (sub === 'list') {

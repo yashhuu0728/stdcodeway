@@ -20,6 +20,7 @@ import {
 } from '../data/playgroundTemplates';
 import { simulateCode } from '../utils/codeRunner';
 import { validateCodeStrict } from '../utils/strictValidator';
+import { buildJsSandboxDoc, buildWebPreviewDoc } from '../utils/webPreview';
 import { useProgress } from '../context/ProgressContext';
 
 const LANG_ORDER = ['html', 'css', 'javascript', 'python', 'java', 'c', 'cpp'];
@@ -32,46 +33,6 @@ const TIER_STYLES = {
   project:
     'border-blue-600 bg-blue-600 text-white shadow-sm shadow-blue-600/20 dark:border-blue-500 dark:bg-blue-500',
 };
-
-function buildJsSandboxDoc(userCode, runId) {
-  const safeCode = userCode.replace(/<\/script>/gi, '<\\/script>');
-  return `<!doctype html>
-<html>
-  <body>
-    <script>
-      (function () {
-        const runId = ${runId};
-        const formatArg = (val) => {
-          if (typeof val === 'string') return val;
-          if (val === undefined) return 'undefined';
-          if (val === null) return 'null';
-          if (typeof val === 'object') {
-            try { return JSON.stringify(val); } catch { return String(val); }
-          }
-          return String(val);
-        };
-        const post = (kind, text) => {
-          parent.postMessage({ source: 'stdcodeway-js', runId, kind, text }, '*');
-        };
-        console.log = (...args) => post('log', args.map(formatArg).join(' '));
-        console.warn = (...args) => post('warn', args.map(formatArg).join(' '));
-        console.error = (...args) => post('error', args.map(formatArg).join(' '));
-        try {
-          ${safeCode}
-        } catch (err) {
-          post('runtime-error', JSON.stringify({
-            name: err && err.name ? err.name : 'RuntimeError',
-            message: err && err.message ? err.message : String(err),
-            stack: err && err.stack ? err.stack : '',
-          }));
-        } finally {
-          post('done', '');
-        }
-      })();
-    </script>
-  </body>
-</html>`;
-}
 
 export default function Playground() {
   const location = useLocation();
@@ -264,12 +225,14 @@ export default function Playground() {
 
   const previewDoc = useMemo(() => {
     if (template.mode !== 'web' || !liveValidation.ok) return '';
-    if (activeLang === 'html') {
-      const css = activeTierData.companionCss || template.companionCss || '';
-      return `<!doctype html><html><head><style>${css}</style></head><body>${code}</body></html>`;
-    }
-    const html = activeTierData.companionHtml || template.companionHtml || '';
-    return `<!doctype html><html><head><style>${code}</style></head><body>${html}</body></html>`;
+    return buildWebPreviewDoc({
+      mode: activeLang === 'css' ? 'css' : 'html',
+      htmlCode: code,
+      cssCode: code,
+      companionCss: activeTierData.companionCss || template.companionCss || '',
+      companionHtml: activeTierData.companionHtml || template.companionHtml || '',
+      allowCompanionCss: activeLang === 'html',
+    });
   }, [activeLang, activeTierData, code, template, liveValidation.ok]);
 
   const modeLabel =
@@ -511,7 +474,7 @@ export default function Playground() {
             <iframe
               title={`${template.label} live preview`}
               srcDoc={previewDoc}
-              sandbox="allow-scripts"
+              sandbox="allow-scripts allow-modals"
               className="h-[300px] w-full border-0 bg-white"
             />
           )

@@ -228,18 +228,34 @@ export default function LiveCodeEditor({
   const lines = useMemo(() => normalized.split('\n'), [normalized]);
   const displayLang = languageLabel || language.toUpperCase();
 
-  // Live diagnostics (red wavy underline + AI explanation + one-click patch)
+  // Debounced (380ms) live diagnostics so spelling & syntax hints appear calmly before running
+  // without auto-overwriting or flickering mid-keystroke; clears immediately on empty input.
+  const [debouncedCode, setDebouncedCode] = useState(normalized);
+  useEffect(() => {
+    if (!normalized.trim()) {
+      const id = window.setTimeout(() => setDebouncedCode(normalized), 0);
+      return () => window.clearTimeout(id);
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedCode(normalized);
+    }, 380);
+    return () => window.clearTimeout(timer);
+  }, [normalized]);
+
+  const activeDiagSource = debouncedCode === normalized ? normalized : debouncedCode;
   const diagnostics = useMemo(
-    () => analyzeCodeDiagnostics(language, normalized),
-    [language, normalized]
+    () => analyzeCodeDiagnostics(language, activeDiagSource),
+    [language, activeDiagSource]
   );
 
+  // Only draw red underline span when debounced diagnostic still matches the current buffer
+  const diagSynced = debouncedCode === normalized;
   const activeHint =
-    diagnostics.primaryHint && dismissedDiagFor !== `${language}::${normalized}`
+    diagSynced && diagnostics.primaryHint && dismissedDiagFor !== `${language}::${normalized}`
       ? diagnostics.primaryHint
       : null;
 
-  const errorSpan = diagnostics.spans[0] || null;
+  const errorSpan = diagSynced ? diagnostics.spans[0] || null : null;
   const errorLineNum = errorLineOverride || errorSpan?.line || null;
 
   useEffect(() => {
@@ -345,6 +361,7 @@ export default function LiveCodeEditor({
           ? diffRange.end
           : activeHint.fixedCode.length;
     setDismissedDiagFor('');
+    setDebouncedCode(activeHint.fixedCode);
     commitChange(activeHint.fixedCode, nextCursor, {
       range: diffRange,
       label: `Applied fix: ${activeHint.suggestion || 'updated'}`,
@@ -916,9 +933,17 @@ export default function LiveCodeEditor({
                       {activeHint.token}
                     </code>
                   )}
-                  {activeHint.token && <span className="text-slate-400">→</span>}
+                  {activeHint.kind === 'typo' && activeHint.suggestion ? (
+                    <span className="font-sans text-[11px] font-semibold text-emerald-200">
+                      Did you mean
+                    </span>
+                  ) : activeHint.token ? (
+                    <span className="text-slate-400">→</span>
+                  ) : null}
                   <code className="max-w-full overflow-x-auto break-all rounded-md border border-emerald-500/40 bg-emerald-950/60 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
-                    {activeHint.suggestion}
+                    {activeHint.kind === 'typo' && activeHint.suggestion
+                      ? `"${activeHint.suggestion}"?`
+                      : activeHint.suggestion}
                   </code>
                   {activeHint.tip && !compact && (
                     <span className="hidden items-center gap-1 text-[11px] text-slate-400 md:inline-flex">

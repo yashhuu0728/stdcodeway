@@ -12,6 +12,7 @@ import {
 import LiveCodeEditor from '../ide/LiveCodeEditor';
 import { CODE_FIXER_CHALLENGES } from '../../data/gamesData';
 import { validateCodeStrict } from '../../utils/strictValidator';
+import { buildWebPreviewDoc } from '../../utils/webPreview';
 import { playArcadeSound } from '../../utils/arcadeSound';
 
 export default function CodeFixerGame({
@@ -255,6 +256,26 @@ export default function CodeFixerGame({
             if (feedback && !feedback.ok) setFeedback(null);
           }}
         />
+
+        {(challenge.language === 'html' || challenge.language === 'css') && (
+          <div className="border-t border-slate-800 bg-slate-950/90 p-3">
+            <p className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300">
+              Live Browser Preview ({challenge.languageLabel})
+            </p>
+            <iframe
+              title={`${challenge.languageLabel} live preview`}
+              sandbox="allow-scripts allow-modals"
+              srcDoc={buildWebPreviewDoc({
+                mode: challenge.language,
+                htmlCode: code,
+                cssCode: code,
+                companionHtml: '<div class="badge">Preview Badge</div>',
+                allowCompanionCss: false,
+              })}
+              className="h-[140px] w-full rounded-xl border border-slate-700/80 bg-white"
+            />
+          </div>
+        )}
       </div>
 
       {/* Feedback & Actions */}
