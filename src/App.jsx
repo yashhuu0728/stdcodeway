@@ -6,6 +6,7 @@ import AuthModal from './components/AuthModal';
 import AnimeBackdrop from './components/AnimeBackdrop';
 import Home from './pages/Home';
 import Courses from './pages/Courses';
+import Lessons from './pages/Lessons';
 import Playground from './pages/Playground';
 import Terminal from './pages/Terminal';
 import Games from './pages/Games';
@@ -32,6 +33,7 @@ function AppShell() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/courses" element={<Courses />} />
+          <Route path="/lessons" element={<Lessons />} />
           <Route path="/playground" element={<Playground />} />
           <Route path="/terminal" element={<Terminal />} />
           <Route path="/games" element={<Games />} />

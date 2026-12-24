@@ -4,6 +4,7 @@ import {
   BookOpen,
   Code2,
   Gamepad2,
+  GraduationCap,
   Home,
   LogIn,
   LogOut,
@@ -20,6 +21,7 @@ import { useAuth } from '../context/AuthContext';
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/courses', label: 'Courses', icon: BookOpen },
+  { to: '/lessons', label: 'Lessons', icon: GraduationCap },
   { to: '/playground', label: 'Playground', icon: Code2 },
   { to: '/terminal', label: 'Terminal', icon: SquareTerminal },
   { to: '/games', label: 'Games', icon: Gamepad2 },
@@ -45,7 +47,7 @@ export default function Navbar() {
   const { user, openAuthModal, signOutUser } = useAuth();
 
   const linkClass = ({ isActive }) =>
-    `inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 lg:px-3 ${
+    `inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-medium transition-all duration-200 lg:px-2.5 lg:text-sm ${
       isActive
         ? 'bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 text-white shadow-md shadow-sky-500/25 ring-1 ring-white/25 dark:from-sky-500 dark:via-blue-500 dark:to-pink-500/90'
         : 'text-slate-600 hover:bg-white/75 hover:text-slate-900 hover:ring-1 hover:ring-sky-400/25 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white dark:hover:ring-sky-400/25'
@@ -84,7 +86,7 @@ export default function Navbar() {
           <Link
             to="/progress"
             id="nav-xp-pill"
-            className="hidden items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-transform duration-200 hover:-translate-y-0.5 lg:inline-flex dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-300"
+            className="hidden items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-transform duration-200 hover:-translate-y-0.5 xl:inline-flex dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-300"
             title="View your progress"
           >
             <Zap className="h-3.5 w-3.5 fill-current" />

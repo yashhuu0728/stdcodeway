@@ -91,15 +91,28 @@ export default function Courses() {
   return (
     <div className="animate-fade-up mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
       {/* Header */}
-      <div className="max-w-2xl">
-        <h1 className="font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
-          Interactive Courses
-        </h1>
-        <p className="mt-2.5 text-base text-slate-600 dark:text-slate-400">
-          Structured Beginner, Intermediate, and Advanced modules across all {LANGUAGES.length}{' '}
-          tracks — including Linux &amp; Windows commands. Earn +50 XP for every lesson you complete
-          — synced automatically when signed in.
-        </p>
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div className="max-w-2xl">
+          <h1 className="font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
+            Interactive Courses
+          </h1>
+          <p className="mt-2.5 text-base text-slate-600 dark:text-slate-400">
+            Structured Beginner, Intermediate, and Advanced modules across all {LANGUAGES.length}{' '}
+            tracks — including Linux &amp; Windows commands. Earn +50 XP for every lesson you complete
+            — synced automatically when signed in.
+          </p>
+        </div>
+        <Link
+          to={
+            ['java', 'python', 'c', 'html', 'css'].includes(language.id)
+              ? `/lessons?lang=${language.id}`
+              : '/lessons'
+          }
+          className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3.5 py-2 text-xs font-bold text-sky-700 transition-colors hover:bg-sky-500/20 dark:text-sky-300"
+        >
+          <span>Open Hands-On Lessons</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
       </div>
 
       {/* Language Selector Tabs */}
