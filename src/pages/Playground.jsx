@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Box,
   Check,
   Copy,
   Info,
@@ -21,6 +22,7 @@ import {
 import { simulateCode } from '../utils/codeRunner';
 import { validateCodeStrict } from '../utils/strictValidator';
 import { buildJsSandboxDoc, buildWebPreviewDoc } from '../utils/webPreview';
+import { codeRunRateLimiter, sanitizeCodeInput } from '../utils/security';
 import { useProgress } from '../context/ProgressContext';
 
 const LANG_ORDER = ['html', 'css', 'javascript', 'python', 'java', 'c', 'cpp'];
@@ -165,11 +167,29 @@ export default function Playground() {
   };
 
   const handleRun = () => {
+    const limit = codeRunRateLimiter.check();
+    if (!limit.allowed) {
+      setConsoleResult({
+        ok: false,
+        elapsedMs: 0,
+        output: '',
+        error: {
+          line: 1,
+          column: 1,
+          token: '',
+          reason: `Rate limit reached — please wait ${limit.retryAfterSec}s before running again.`,
+          suggestion: 'Wait briefly and click Run again.',
+        },
+      });
+      return;
+    }
+
+    const safeCode = sanitizeCodeInput(code);
     setRunPulse(true);
     setTimeout(() => setRunPulse(false), 350);
 
     // Strictly validate BEFORE executing or recording a successful run
-    const validation = validateCodeStrict(activeLang, code);
+    const validation = validateCodeStrict(activeLang, safeCode);
     if (!validation.ok) {
       setJsLogs([]);
       setJsSandbox({ runId: 0, srcDoc: '' });
@@ -295,6 +315,15 @@ export default function Playground() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Link
+            id="pg-visualize-3d-btn"
+            to={`/visualizer?lang=${activeLang}`}
+            state={{ lang: activeLang, code }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+          >
+            <Box className="h-3.5 w-3.5" />
+            3D View
+          </Link>
           <button
             type="button"
             onClick={handleReset}

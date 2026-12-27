@@ -1,0 +1,210 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures
+// (derived from src/context/ProgressContext.jsx and src/utils/security.js):
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Access: Authenticated owner only (read, create, update). Delete denied for audit safety.
+// Fields (all required; exact schema enforced via hasOnly + hasAll on create and update):
+//   - completedLessons: list<string> (0..200 items, IDs match /^[a-zA-Z0-9_-]{1,64}$/)
+//   - xp: int (0..1000000)
+//   - activeDates: list<string> (0..730 items, YYYY-MM-DD)
+//   - lastActiveDate: string (exact length 10, YYYY-MM-DD)
+//   - studentName: string (0..64 chars)
+//   - playgroundRuns: int (0..100000)
+//   - gamesPlayed: int (0..100000)
+//   - gameHighScores: map (exact 8 keys, each int 0..100000):
+//       codeFixer, bugHunterArcade, logicVisualizer, quiz,
+//       bugBuster, syntaxMatch, outputPredictor, flexboxPuzzle
+//   - gameBestPct: map (exact 2 keys, each int 0..100):
+//       outputPredictor, flexboxPuzzle
+//   - activityLog: list<map> (0..16 items); each entry has exact 6 keys:
+//       id (string, 1..80), type ('milestone'|'lesson'|'playground'|'game'),
+//       title (string, 0..120), detail (string, 0..200),
+//       xp (int, 0..5000), timestamp (ISO 8601 string, 10..40)
+//   - updatedAt: string (ISO 8601 string, 10..40)
+//
+// No other collections or subcollections are used by the client app.
+// No privilege/role fields (e.g. role, isAdmin, admin) are permitted in user documents.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Require a valid Firebase Auth session
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Verify caller owns the document path {uid}
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Verify a value is an exact integer within [minVal, maxVal]
+    function isBoundedInt(value, minVal, maxVal) {
+      return value is int && value >= minVal && value <= maxVal;
+    }
+
+    // Verify a value is a string with length within [minLen, maxLen]
+    function isBoundedString(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    // Validate YYYY-MM-DD date string format (format-only check, not logical calendar validity)
+    function isValidDateKey(value) {
+      return value is string &&
+        value.size() == 10 &&
+        value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // Validate ISO 8601 date-time string format (format-only check; prefer Firestore Timestamp
+    // with serverTimestamp() for authoritative time validation)
+    function isValidIsoTimestamp(value) {
+      return isBoundedString(value, 10, 40) &&
+        value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$');
+    }
+
+    // Validate a lesson ID element
+    function isValidLessonId(value) {
+      return isBoundedString(value, 1, 64) &&
+        value.matches('^[a-zA-Z0-9_-]{1,64}$');
+    }
+
+    // Verify list type and maximum size bound
+    function isValidList(listData, maxSize) {
+      return listData is list && listData.size() <= maxSize;
+    }
+
+    // Verify a map contains exactly the allowed keys (no missing and no extraneous fields)
+    function hasExactKeys(mapData, allowedKeys) {
+      return mapData is map &&
+        mapData.keys().hasOnly(allowedKeys) &&
+        mapData.keys().hasAll(allowedKeys);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate the exact gameHighScores map schema and numeric bounds
+    function isValidGameHighScores(scores) {
+      let keys = [
+        'codeFixer',
+        'bugHunterArcade',
+        'logicVisualizer',
+        'quiz',
+        'bugBuster',
+        'syntaxMatch',
+        'outputPredictor',
+        'flexboxPuzzle'
+      ];
+      return hasExactKeys(scores, keys) &&
+        isBoundedInt(scores.codeFixer, 0, 100000) &&
+        isBoundedInt(scores.bugHunterArcade, 0, 100000) &&
+        isBoundedInt(scores.logicVisualizer, 0, 100000) &&
+        isBoundedInt(scores.quiz, 0, 100000) &&
+        isBoundedInt(scores.bugBuster, 0, 100000) &&
+        isBoundedInt(scores.syntaxMatch, 0, 100000) &&
+        isBoundedInt(scores.outputPredictor, 0, 100000) &&
+        isBoundedInt(scores.flexboxPuzzle, 0, 100000);
+    }
+
+    // Validate the exact gameBestPct map schema (0..100 integer percentages)
+    function isValidGameBestPct(pcts) {
+      let keys = ['outputPredictor', 'flexboxPuzzle'];
+      return hasExactKeys(pcts, keys) &&
+        isBoundedInt(pcts.outputPredictor, 0, 100) &&
+        isBoundedInt(pcts.flexboxPuzzle, 0, 100);
+    }
+
+    // Validate a single activityLog entry map
+    function isValidActivityEntry(entry) {
+      let keys = ['id', 'type', 'title', 'detail', 'xp', 'timestamp'];
+      let allowedTypes = ['milestone', 'lesson', 'playground', 'game'];
+      return hasExactKeys(entry, keys) &&
+        isBoundedString(entry.id, 1, 80) &&
+        entry.type is string &&
+        entry.type in allowedTypes &&
+        isBoundedString(entry.title, 0, 120) &&
+        isBoundedString(entry.detail, 0, 200) &&
+        isBoundedInt(entry.xp, 0, 5000) &&
+        isValidIsoTimestamp(entry.timestamp);
+    }
+
+    // Validate the complete users/{uid} progress document schema.
+    // Note: Firestore Rules CEL does not support arbitrary-length list loops, so list elements
+    // are spot-checked at the head and tail when non-empty alongside strict list length caps.
+    function isValidUserProgress(data) {
+      let requiredFields = [
+        'completedLessons',
+        'xp',
+        'activeDates',
+        'lastActiveDate',
+        'studentName',
+        'playgroundRuns',
+        'gamesPlayed',
+        'gameHighScores',
+        'gameBestPct',
+        'activityLog',
+        'updatedAt'
+      ];
+      return hasExactKeys(data, requiredFields) &&
+        // completedLessons: bounded list of lesson ID strings
+        isValidList(data.completedLessons, 200) &&
+        (data.completedLessons.size() == 0 ||
+          (isValidLessonId(data.completedLessons[0]) &&
+           isValidLessonId(data.completedLessons[data.completedLessons.size() - 1]))) &&
+        // Core non-negative bounded integer counters
+        isBoundedInt(data.xp, 0, 1000000) &&
+        isBoundedInt(data.playgroundRuns, 0, 100000) &&
+        isBoundedInt(data.gamesPlayed, 0, 100000) &&
+        // activeDates: bounded list of YYYY-MM-DD strings (up to 2 years)
+        isValidList(data.activeDates, 730) &&
+        (data.activeDates.size() == 0 ||
+          (isValidDateKey(data.activeDates[0]) &&
+           isValidDateKey(data.activeDates[data.activeDates.size() - 1]))) &&
+        // Profile and recency strings
+        isValidDateKey(data.lastActiveDate) &&
+        isBoundedString(data.studentName, 0, 64) &&
+        isValidIsoTimestamp(data.updatedAt) &&
+        // Nested score and percentage maps
+        isValidGameHighScores(data.gameHighScores) &&
+        isValidGameBestPct(data.gameBestPct) &&
+        // activityLog: bounded list of activity maps
+        isValidList(data.activityLog, 16) &&
+        (data.activityLog.size() == 0 ||
+          (isValidActivityEntry(data.activityLog[0]) &&
+           isValidActivityEntry(data.activityLog[data.activityLog.size() - 1])));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Per-user progress document: strictly owner-scoped, no cross-user reads or listing,
+    // no arbitrary/privilege fields, and full schema validation on both create and update.
+    // Delete is denied to preserve audit history (users can reset progress via update).
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidUserProgress(request.resource.data);
+      allow update: if isOwner(uid) && isValidUserProgress(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Default deny everything else (including any future collections or subcollections)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

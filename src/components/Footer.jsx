@@ -5,6 +5,8 @@ import { LANGUAGES } from '../data/languages';
 const QUICK_LINKS = [
   { to: '/', label: 'Home' },
   { to: '/courses', label: 'Courses' },
+  { to: '/lessons', label: 'Lessons' },
+  { to: '/visualizer', label: '3D Visualizer' },
   { to: '/playground', label: 'Playground' },
   { to: '/terminal', label: 'Terminal' },
   { to: '/games', label: 'Games' },

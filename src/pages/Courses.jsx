@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import CodeBlock from '../components/CodeBlock';
 import LessonQuiz from '../components/LessonQuiz';
+import IsometricBookshelf from '../components/archive/IsometricBookshelf';
 import { getLanguageById, LANGUAGES, MODULE_LEVELS } from '../data/languages';
 import { useProgress } from '../context/ProgressContext';
 
@@ -44,11 +45,18 @@ const LEVEL_DOT_STYLES = {
 };
 
 export default function Courses() {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialLangId = searchParams.get('lang') || 'python';
   const language = getLanguageById(initialLangId);
 
-  const [lessonIndexByLang, setLessonIndexByLang] = useState({});
+  const [lessonIndexByLang, setLessonIndexByLang] = useState(() => {
+    const incomingIdx = location.state?.lessonIndex;
+    if (typeof incomingIdx === 'number' && incomingIdx >= 0) {
+      return { [language.id]: incomingIdx };
+    }
+    return {};
+  });
   const [levelFilter, setLevelFilter] = useState('All');
   const [collapsedModules, setCollapsedModules] = useState({});
 
@@ -93,13 +101,15 @@ export default function Courses() {
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div className="max-w-2xl">
-          <h1 className="font-display text-3xl font-extrabold text-slate-900 sm:text-4xl dark:text-white">
+          <p className="font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-sky-600 dark:text-sky-400">
+            Spatial Zone 01 • Course Archive
+          </p>
+          <h1 className="font-editorial mt-1.5 text-3xl font-semibold text-slate-900 sm:text-5xl dark:text-white">
             Interactive Courses
           </h1>
           <p className="mt-2.5 text-base text-slate-600 dark:text-slate-400">
-            Structured Beginner, Intermediate, and Advanced modules across all {LANGUAGES.length}{' '}
-            tracks — including Linux &amp; Windows commands. Earn +50 XP for every lesson you complete
-            — synced automatically when signed in.
+            Pull a volume from the isometric shelf to browse its syllabus, or switch tracks below.
+            Earn +50 XP for every lesson you complete — synced automatically when signed in.
           </p>
         </div>
         <Link
@@ -115,11 +125,26 @@ export default function Courses() {
         </Link>
       </div>
 
+      {/* Sliding Isometric 3D Bookshelf Selector */}
+      <div className="mt-6">
+        <IsometricBookshelf
+          selectedLangId={language.id}
+          onSelectLanguage={handleSelectLanguage}
+          onSelectLesson={(langId, idx) => {
+            setSearchParams({ lang: langId });
+            setLessonIndexByLang((prev) => ({ ...prev, [langId]: idx }));
+          }}
+          compact
+          showSyllabusDrawer={false}
+          defaultOpen={false}
+        />
+      </div>
+
       {/* Language Selector Tabs */}
       <div
         role="tablist"
         aria-label="Programming languages"
-        className="mt-7 flex flex-wrap gap-2.5"
+        className="mt-6 flex flex-wrap gap-2.5"
       >
         {LANGUAGES.map((lang) => {
           const active = lang.id === language.id;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import {
   BookOpen,
+  Box,
   Code2,
   Gamepad2,
   GraduationCap,
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/courses', label: 'Courses', icon: BookOpen },
   { to: '/lessons', label: 'Lessons', icon: GraduationCap },
+  { to: '/visualizer', label: '3D Lab', icon: Box },
   { to: '/playground', label: 'Playground', icon: Code2 },
   { to: '/terminal', label: 'Terminal', icon: SquareTerminal },
   { to: '/games', label: 'Games', icon: Gamepad2 },
@@ -47,7 +49,7 @@ export default function Navbar() {
   const { user, openAuthModal, signOutUser } = useAuth();
 
   const linkClass = ({ isActive }) =>
-    `inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-medium transition-all duration-200 lg:px-2.5 lg:text-sm ${
+    `inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-medium transition-all duration-200 lg:px-2.5 lg:text-[13px] ${
       isActive
         ? 'bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 text-white shadow-md shadow-sky-500/25 ring-1 ring-white/25 dark:from-sky-500 dark:via-blue-500 dark:to-pink-500/90'
         : 'text-slate-600 hover:bg-white/75 hover:text-slate-900 hover:ring-1 hover:ring-sky-400/25 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white dark:hover:ring-sky-400/25'
@@ -55,7 +57,7 @@ export default function Navbar() {
 
   return (
     <header className="anime-nav-glow sticky top-0 z-50 border-b border-white/60 bg-white/75 backdrop-blur-xl transition-colors duration-300 dark:border-sky-400/15 dark:bg-[#090f22]/78">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         {/* Brand */}
         <Link
           id="brand-logo"

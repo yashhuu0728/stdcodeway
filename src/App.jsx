@@ -4,6 +4,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AuthModal from './components/AuthModal';
 import AnimeBackdrop from './components/AnimeBackdrop';
+import ProtectedRoute from './components/auth/ProtectedRoute';
 import Home from './pages/Home';
 import Courses from './pages/Courses';
 import Lessons from './pages/Lessons';
@@ -11,6 +12,8 @@ import Playground from './pages/Playground';
 import Terminal from './pages/Terminal';
 import Games from './pages/Games';
 import Progress from './pages/Progress';
+import Visualizer from './pages/Visualizer';
+import AdminConsole from './pages/AdminConsole';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider } from './context/AuthContext';
 import { ProgressProvider } from './context/ProgressContext';
@@ -34,10 +37,20 @@ function AppShell() {
           <Route path="/" element={<Home />} />
           <Route path="/courses" element={<Courses />} />
           <Route path="/lessons" element={<Lessons />} />
+          <Route path="/visualizer" element={<Visualizer />} />
           <Route path="/playground" element={<Playground />} />
           <Route path="/terminal" element={<Terminal />} />
           <Route path="/games" element={<Games />} />
           <Route path="/progress" element={<Progress />} />
+          {/* Hidden admin route: strictly guarded and never linked in public navigation */}
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute requireAdmin fallback="/">
+                <AdminConsole />
+              </ProtectedRoute>
+            }
+          />
           <Route path="*" element={<Home />} />
         </Routes>
       </main>

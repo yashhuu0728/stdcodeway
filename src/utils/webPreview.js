@@ -4,6 +4,8 @@
 // animations, and DOM scripts) render identically to a real web browser across
 // Terminal, Playground, and Games.
 
+import { sanitizeCodeInput, sanitizePreviewHtml } from './security.js';
+
 const NEUTRAL_BASE_CSS = `
   html, body {
     margin: 0;
@@ -53,9 +55,13 @@ export function buildWebPreviewDoc({
   allowCompanionCss = false,
 }) {
   if (mode === 'css') {
-    const safeHtml = companionHtml || `<div class="preview-box"><h2>CSS Preview</h2><p>Edit styles to update live.</p></div>`;
+    const cleanCss = sanitizeCodeInput(cssCode);
+    const safeHtml = sanitizePreviewHtml(
+      companionHtml ||
+        `<div class="preview-box"><h2>CSS Preview</h2><p>Edit styles to update live.</p></div>`
+    );
     if (isFullHtmlDocument(safeHtml)) {
-      const injected = `<style>\n${cssCode}\n</style>`;
+      const injected = `<style>\n${cleanCss}\n</style>`;
       if (/<\/head>/i.test(safeHtml)) {
         return safeHtml.replace(/<\/head>/i, `${injected}\n</head>`);
       }
@@ -67,7 +73,7 @@ export function buildWebPreviewDoc({
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <style>
-${cssCode}
+${cleanCss}
   </style>
 </head>
 <body>
@@ -77,7 +83,7 @@ ${safeHtml}
   }
 
   // HTML mode
-  const raw = String(htmlCode ?? '');
+  const raw = sanitizePreviewHtml(htmlCode);
   const fullDoc = isFullHtmlDocument(raw);
 
   if (fullDoc) {
@@ -124,7 +130,7 @@ ${raw}
  * Builds a sandboxed JS / Node.js browser console execution document with full ES6+ and DOM support.
  */
 export function buildJsSandboxDoc(userCode, runId, sourceTag = 'stdcodeway-js') {
-  const safeCode = String(userCode ?? '').replace(/<\/script>/gi, '<\\/script>');
+  const safeCode = sanitizeCodeInput(userCode).replace(/<\/script>/gi, '<\\/script>');
   return `<!doctype html>
 <html lang="en">
   <head><meta charset="utf-8" /></head>

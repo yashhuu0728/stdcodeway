@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase';
 import { useAuth } from './AuthContext';
+import { sanitizeProgressPayload, storageSyncRateLimiter } from '../utils/security';
 
 const ProgressContext = createContext(null);
 
@@ -131,27 +132,19 @@ function readLocalState(key = STORAGE_KEY) {
     const parsed = JSON.parse(raw);
     const today = getLocalDateKey();
 
-    let activeDates = Array.isArray(parsed.activeDates) ? parsed.activeDates : [];
+    const sanitized = sanitizeProgressPayload(parsed, DEFAULT_STATE);
+    let activeDates = sanitized.activeDates;
     if (
       activeDates.length === 0 &&
-      ((parsed.completedLessons?.length || 0) > 0 || (parsed.gamesPlayed || 0) > 0)
+      ((sanitized.completedLessons?.length || 0) > 0 || (sanitized.gamesPlayed || 0) > 0)
     ) {
-      activeDates = [parsed.lastActiveDate || today];
+      activeDates = [sanitized.lastActiveDate || today];
     }
 
     return {
-      ...DEFAULT_STATE,
-      ...parsed,
+      ...sanitized,
       activeDates,
       lastActiveDate: today,
-      gameHighScores: {
-        ...DEFAULT_STATE.gameHighScores,
-        ...(parsed.gameHighScores || {}),
-      },
-      gameBestPct: {
-        ...DEFAULT_STATE.gameBestPct,
-        ...(parsed.gameBestPct || {}),
-      },
     };
   } catch {
     return DEFAULT_STATE;
@@ -250,20 +243,26 @@ export function ProgressProvider({ children }) {
         const localUser = readLocalState(`${STORAGE_KEY}-${user.uid}`);
         const baseLocal = mergeProgress(localGuest, localUser, user.displayName || '');
 
-        let nextState = baseLocal;
+        let nextState = sanitizeProgressPayload(baseLocal, DEFAULT_STATE);
         if (snap.exists()) {
-          nextState = mergeProgress(baseLocal, snap.data(), user.displayName || '');
+          const cleanCloud = sanitizeProgressPayload(snap.data(), DEFAULT_STATE);
+          nextState = sanitizeProgressPayload(
+            mergeProgress(baseLocal, cleanCloud, user.displayName || ''),
+            DEFAULT_STATE
+          );
         }
 
         if (cancelled) return;
         hydratedUidRef.current = user.uid;
         setState(nextState);
 
-        await setDoc(
-          userDocRef,
-          { ...nextState, updatedAt: new Date().toISOString() },
-          { merge: true }
-        );
+        if (storageSyncRateLimiter.check().allowed) {
+          await setDoc(
+            userDocRef,
+            { ...nextState, updatedAt: new Date().toISOString() },
+            { merge: true }
+          );
+        }
         if (!cancelled) setSyncStatus('synced');
       } catch {
         if (!cancelled) {
@@ -287,12 +286,14 @@ export function ProgressProvider({ children }) {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 
     saveTimerRef.current = setTimeout(async () => {
+      if (!storageSyncRateLimiter.check().allowed) return;
       setSyncStatus('syncing');
       try {
+        const cleanPayload = sanitizeProgressPayload(state, DEFAULT_STATE);
         const userDocRef = doc(db, 'users', user.uid);
         await setDoc(
           userDocRef,
-          { ...state, updatedAt: new Date().toISOString() },
+          { ...cleanPayload, updatedAt: new Date().toISOString() },
           { merge: true }
         );
         setSyncStatus('synced');

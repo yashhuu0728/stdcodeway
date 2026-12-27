@@ -36,6 +36,7 @@ import { analyzeTerminalInput } from '../utils/terminalAssistant';
 import { getGhostSuggestion } from '../utils/ideEngine';
 import { traceCodeExecution } from '../utils/codeVisualizer';
 import { diffFileSystems, parsePingAnimation } from '../utils/fsVisualizer';
+import { sanitizeTerminalCommand, terminalCmdRateLimiter } from '../utils/security';
 
 const RUNTIME_TABS = [
   { id: 'os', label: 'OS Commands' },
@@ -481,7 +482,24 @@ export default function Terminal() {
   };
 
   const runCommand = (rawCmd) => {
-    const cmdText = rawCmd ?? input;
+    const cmdText = sanitizeTerminalCommand(rawCmd ?? input);
+    const limit = terminalCmdRateLimiter.check();
+    if (!limit.allowed) {
+      setLogs((prev) => ({
+        ...prev,
+        [activeOs]: [
+          ...(prev[activeOs] || []),
+          {
+            id: `rate-${Date.now()}`,
+            cmd: cmdText,
+            cwd: currentSession.cwd,
+            stdout: '',
+            stderr: `Rate limit active: please wait ${limit.retryAfterSec}s before sending more commands.`,
+          },
+        ],
+      }));
+      return;
+    }
     const prevFs = currentSession.fs;
     const result = executeTerminalCommand(cmdText, currentSession);
     const fsDiff = diffFileSystems(prevFs, result.state.fs, activeOs);

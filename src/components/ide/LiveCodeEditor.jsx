@@ -21,6 +21,12 @@ import {
   handleSmartTyping,
   tokenizeCodeSegment,
 } from '../../utils/ideEngine';
+import {
+  diagnosticRateLimiter,
+  recordDiagnosticFixApplied,
+  recordDiagnosticRun,
+  sanitizeCodeInput,
+} from '../../utils/security';
 
 const LINE_HEIGHT_PX = 22;
 const TOP_PAD_PX = 12;
@@ -224,22 +230,41 @@ export default function LiveCodeEditor({
   const [dismissedDiagFor, setDismissedDiagFor] = useState('');
   const [fixedFlash, setFixedFlash] = useState(null); // { start, end, label }
 
-  const normalized = useMemo(() => String(value ?? '').replace(/\r\n/g, '\n'), [value]);
+  const normalized = useMemo(() => sanitizeCodeInput(value ?? ''), [value]);
   const lines = useMemo(() => normalized.split('\n'), [normalized]);
   const displayLang = languageLabel || language.toUpperCase();
 
-  // Debounced (380ms) live diagnostics so spelling & syntax hints appear calmly before running
-  // without auto-overwriting or flickering mid-keystroke; clears immediately on empty input.
+  // Non-blocking background diagnostic analyzer (debounced + requestIdleCallback + rate-limited)
+  // so real-time "Did you mean X?" hints appear smoothly without blocking keystrokes.
   const [debouncedCode, setDebouncedCode] = useState(normalized);
   useEffect(() => {
-    if (!normalized.trim()) {
-      const id = window.setTimeout(() => setDebouncedCode(normalized), 0);
-      return () => window.clearTimeout(id);
-    }
-    const timer = window.setTimeout(() => {
+    let idleHandle = null;
+    const hasIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function';
+
+    const flush = () => {
+      if (!normalized.trim()) {
+        setDebouncedCode(normalized);
+        return;
+      }
+      if (!diagnosticRateLimiter.check().allowed) return;
       setDebouncedCode(normalized);
-    }, 380);
-    return () => window.clearTimeout(timer);
+    };
+
+    const delay = normalized.trim() ? 360 : 0;
+    const timer = window.setTimeout(() => {
+      if (hasIdle) {
+        idleHandle = window.requestIdleCallback(flush, { timeout: 220 });
+      } else {
+        flush();
+      }
+    }, delay);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (idleHandle !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle);
+      }
+    };
   }, [normalized]);
 
   const activeDiagSource = debouncedCode === normalized ? normalized : debouncedCode;
@@ -259,8 +284,11 @@ export default function LiveCodeEditor({
   const errorLineNum = errorLineOverride || errorSpan?.line || null;
 
   useEffect(() => {
+    if (activeDiagSource.trim()) {
+      recordDiagnosticRun({ hasSuggestion: Boolean(diagnostics?.primaryHint) });
+    }
     onDiagnosticChange?.(diagnostics);
-  }, [diagnostics, onDiagnosticChange]);
+  }, [activeDiagSource, diagnostics, onDiagnosticChange]);
 
   // Autocomplete & ghost suggestions
   const completionResult = useMemo(
@@ -362,6 +390,7 @@ export default function LiveCodeEditor({
           : activeHint.fixedCode.length;
     setDismissedDiagFor('');
     setDebouncedCode(activeHint.fixedCode);
+    recordDiagnosticFixApplied();
     commitChange(activeHint.fixedCode, nextCursor, {
       range: diffRange,
       label: `Applied fix: ${activeHint.suggestion || 'updated'}`,

@@ -8,6 +8,13 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured } from '../firebase';
+import {
+  authRateLimiter,
+  isAuthorizedAdminUser,
+  isValidEmail,
+  sanitizeDisplayName,
+  sanitizeEmail,
+} from '../utils/security';
 
 const AuthContext = createContext(null);
 
@@ -54,6 +61,8 @@ export function AuthProvider({ children }) {
     return () => unsubscribe();
   }, []);
 
+  const isAdmin = useMemo(() => isAuthorizedAdminUser(user), [user]);
+
   const openAuthModal = (mode = 'signin') => {
     setAuthModalMode(mode);
     setAuthError('');
@@ -65,6 +74,15 @@ export function AuthProvider({ children }) {
     setAuthError('');
   };
 
+  const checkRateLimit = () => {
+    const res = authRateLimiter.check();
+    if (!res.allowed) {
+      setAuthError(`Too many sign-in attempts. Please wait ${res.retryAfterSec}s and try again.`);
+      return false;
+    }
+    return true;
+  };
+
   const signInWithGoogle = async () => {
     if (!isFirebaseConfigured || !auth || !googleProvider) {
       setAuthError(
@@ -72,6 +90,7 @@ export function AuthProvider({ children }) {
       );
       return false;
     }
+    if (!checkRateLimit()) return false;
     setAuthError('');
     setSubmitting(true);
     try {
@@ -93,10 +112,16 @@ export function AuthProvider({ children }) {
       );
       return false;
     }
+    if (!checkRateLimit()) return false;
+    const cleanEmail = sanitizeEmail(email);
+    if (!isValidEmail(cleanEmail)) {
+      setAuthError('Please enter a valid email address.');
+      return false;
+    }
     setAuthError('');
     setSubmitting(true);
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
       setAuthModalOpen(false);
       return true;
     } catch (err) {
@@ -114,11 +139,17 @@ export function AuthProvider({ children }) {
       );
       return false;
     }
+    if (!checkRateLimit()) return false;
+    const cleanEmail = sanitizeEmail(email);
+    const cleanName = sanitizeDisplayName(name);
+    if (!isValidEmail(cleanEmail)) {
+      setAuthError('Please enter a valid email address.');
+      return false;
+    }
     setAuthError('');
     setSubmitting(true);
     try {
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      const cleanName = name.trim();
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
       if (cleanName) {
         await updateProfile(cred.user, { displayName: cleanName });
         // Update local user state so Navbar shows the displayName immediately
@@ -146,6 +177,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       user,
+      isAdmin,
       loading,
       isConfigured: isFirebaseConfigured,
       authModalOpen,
@@ -161,7 +193,7 @@ export function AuthProvider({ children }) {
       signUpWithEmail,
       signOutUser,
     }),
-    [user, loading, authModalOpen, authModalMode, authError, submitting]
+    [user, isAdmin, loading, authModalOpen, authModalMode, authError, submitting]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
