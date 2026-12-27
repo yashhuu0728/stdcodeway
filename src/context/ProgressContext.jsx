@@ -206,6 +206,7 @@ export function ProgressProvider({ children }) {
   const [state, setState] = useState(() => readLocalState(STORAGE_KEY));
   const [syncStatus, setSyncStatus] = useState('guest'); // 'guest' | 'syncing' | 'synced' | 'offline'
   const hydratedUidRef = useRef(null);
+  const localHydratedUidRef = useRef(null);
   const saveTimerRef = useRef(null);
 
   const storageKey = user ? `${STORAGE_KEY}-${user.uid}` : STORAGE_KEY;
@@ -215,7 +216,7 @@ export function ProgressProvider({ children }) {
   // (That overwrite-on-reload race reset XP/lessons/streak after refresh.)
   useEffect(() => {
     if (authLoading) return;
-    if (user && hydratedUidRef.current !== user.uid) return;
+    if (user && localHydratedUidRef.current !== user.uid) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(state));
       if (!user) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -239,14 +240,24 @@ export function ProgressProvider({ children }) {
     }
 
     const hydrate = async () => {
+      // Local-first: merge guest + per-user local progress immediately so
+      // progress survives reload even if Firestore is slow/unreachable.
+      const localGuest = readLocalState(STORAGE_KEY);
+      const localUser = readLocalState(`${STORAGE_KEY}-${user.uid}`);
+      const baseLocal = mergeProgress(localGuest, localUser, user.displayName || '');
+      if (!cancelled) {
+        localHydratedUidRef.current = user.uid;
+        setState((prev) =>
+          sanitizeProgressPayload(mergeProgress(prev, baseLocal, user.displayName || ''), DEFAULT_STATE)
+        );
+      }
       setSyncStatus('syncing');
       try {
         const userDocRef = doc(db, 'users', user.uid);
-        const snap = await getDoc(userDocRef);
-        const localGuest = readLocalState(STORAGE_KEY);
-        const localUser = readLocalState(`${STORAGE_KEY}-${user.uid}`);
-        const baseLocal = mergeProgress(localGuest, localUser, user.displayName || '');
-
+        const snap = await Promise.race([
+          getDoc(userDocRef),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('firestore-timeout')), 8000)),
+        ]);
         let nextState = sanitizeProgressPayload(baseLocal, DEFAULT_STATE);
         if (snap.exists()) {
           const cleanCloud = sanitizeProgressPayload(snap.data(), DEFAULT_STATE);
@@ -255,17 +266,16 @@ export function ProgressProvider({ children }) {
             DEFAULT_STATE
           );
         }
-
         if (cancelled) return;
         hydratedUidRef.current = user.uid;
-        setState(nextState);
-
+        setState((prev) =>
+          sanitizeProgressPayload(mergeProgress(prev, nextState, user.displayName || ''), DEFAULT_STATE)
+        );
         if (storageSyncRateLimiter.check().allowed) {
-          await setDoc(
-            userDocRef,
-            { ...nextState, updatedAt: new Date().toISOString() },
-            { merge: true }
-          );
+          await Promise.race([
+            setDoc(userDocRef, { ...nextState, updatedAt: new Date().toISOString() }, { merge: true }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('firestore-timeout')), 8000)),
+          ]);
         }
         if (!cancelled) setSyncStatus('synced');
       } catch {
@@ -295,11 +305,10 @@ export function ProgressProvider({ children }) {
       try {
         const cleanPayload = sanitizeProgressPayload(state, DEFAULT_STATE);
         const userDocRef = doc(db, 'users', user.uid);
-        await setDoc(
-          userDocRef,
-          { ...cleanPayload, updatedAt: new Date().toISOString() },
-          { merge: true }
-        );
+        await Promise.race([
+          setDoc(userDocRef, { ...cleanPayload, updatedAt: new Date().toISOString() }, { merge: true }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('firestore-timeout')), 8000)),
+        ]);
         setSyncStatus('synced');
       } catch {
         setSyncStatus('offline');
