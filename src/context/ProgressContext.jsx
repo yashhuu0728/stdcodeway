@@ -202,7 +202,7 @@ function mergeProgress(localState, cloudState, fallbackName = '') {
 }
 
 export function ProgressProvider({ children }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [state, setState] = useState(() => readLocalState(STORAGE_KEY));
   const [syncStatus, setSyncStatus] = useState('guest'); // 'guest' | 'syncing' | 'synced' | 'offline'
   const hydratedUidRef = useRef(null);
@@ -210,15 +210,19 @@ export function ProgressProvider({ children }) {
 
   const storageKey = user ? `${STORAGE_KEY}-${user.uid}` : STORAGE_KEY;
 
-  // Always cache current progress locally as guest fallback / fast reload cache
+  // Cache progress locally, but never overwrite a signed-in user's saved
+  // progress with the initial guest/default state before cloud hydration.
+  // (That overwrite-on-reload race reset XP/lessons/streak after refresh.)
   useEffect(() => {
+    if (authLoading) return;
+    if (user && hydratedUidRef.current !== user.uid) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(state));
       if (!user) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage errors
     }
-  }, [state, storageKey, user]);
+  }, [state, storageKey, user, authLoading]);
 
   // Hydrate & merge progress from Cloud Firestore when user signs in
   useEffect(() => {
