@@ -24,6 +24,7 @@ import { validateCodeStrict } from '../utils/strictValidator';
 import { buildJsSandboxDoc, buildWebPreviewDoc } from '../utils/webPreview';
 import { codeRunRateLimiter, sanitizeCodeInput } from '../utils/security';
 import { useProgress } from '../context/ProgressContext';
+import { useWorkspace } from '../context/WorkspaceContext';
 
 const LANG_ORDER = ['html', 'css', 'javascript', 'python', 'java', 'c', 'cpp'];
 
@@ -37,6 +38,7 @@ const TIER_STYLES = {
 };
 
 export default function Playground() {
+  const { workspace, updatePlayground } = useWorkspace();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const incomingState = location.state;
@@ -47,17 +49,24 @@ export default function Playground() {
 
   const initialLang =
     incomingLang ||
-    (LANG_ORDER.includes(searchParams.get('lang')) ? searchParams.get('lang') : 'html');
+    (LANG_ORDER.includes(searchParams.get('lang'))
+      ? searchParams.get('lang')
+      : workspace.playground.activeLang || 'html');
 
   const [activeLang, setActiveLang] = useState(initialLang);
-  const [tierByLang, setTierByLang] = useState(() =>
-    Object.fromEntries(LANG_ORDER.map((k) => [k, 'basics']))
-  );
+  const [tierByLang, setTierByLang] = useState(() => ({
+    ...Object.fromEntries(LANG_ORDER.map((k) => [k, 'basics'])),
+    ...(workspace.playground.tierByLang || {}),
+  }));
   const [codeByKey, setCodeByKey] = useState(() => {
     const map = {};
     for (const lang of LANG_ORDER) {
       for (const tier of TEMPLATE_TIERS) {
-        map[`${lang}:${tier}`] = PLAYGROUND_TEMPLATES[lang].tiers[tier].code;
+        const key = `${lang}:${tier}`;
+        map[key] =
+          typeof workspace.playground.codeByKey?.[key] === 'string'
+            ? workspace.playground.codeByKey[key]
+            : PLAYGROUND_TEMPLATES[lang].tiers[tier].code;
       }
     }
     if (incomingLang && typeof incomingState?.code === 'string') {
@@ -72,9 +81,17 @@ export default function Playground() {
   const [jsLogs, setJsLogs] = useState([]);
   const [jsSandbox, setJsSandbox] = useState({ runId: 0, srcDoc: '' });
   const jsStartRef = useRef(0);
+  const [stdinQueue, setStdinQueue] = useState([]);
+  const [stdinDraft, setStdinDraft] = useState('');
+  const [jsAwaitingPrompt, setJsAwaitingPrompt] = useState(null);
+  const stdinInputRef = useRef(null);
   const [runPulse, setRunPulse] = useState(false);
   const [blastSeq, setBlastSeq] = useState(0);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    updatePlayground({ activeLang, tierByLang, codeByKey });
+  }, [activeLang, tierByLang, codeByKey, updatePlayground]);
 
   const { recordPlaygroundRun } = useProgress();
   const template = PLAYGROUND_TEMPLATES[activeLang];
@@ -136,10 +153,22 @@ export default function Playground() {
         return;
       }
 
+      if (data.kind === 'stdin-request') {
+        try {
+          const parsed = JSON.parse(data.text);
+          setJsAwaitingPrompt({ prompt: parsed.prompt || 'Enter input:' });
+          window.setTimeout(() => stdinInputRef.current?.focus(), 20);
+        } catch {
+          setJsAwaitingPrompt({ prompt: 'Enter input:' });
+        }
+        return;
+      }
+
       if (data.kind === 'done') {
+        setJsAwaitingPrompt(null);
         const elapsedMs = Math.max(1, Math.round(performance.now() - jsStartRef.current));
         setConsoleResult((prev) =>
-          prev && !prev.ok ? prev : { ok: true, elapsedMs, output: '', error: null }
+          prev && !prev.ok ? prev : { ok: true, exitCode: 0, elapsedMs, output: '', error: null }
         );
         return;
       }
@@ -157,6 +186,9 @@ export default function Playground() {
     setLoadedLessonTitle('');
     setConsoleResult(null);
     setJsLogs([]);
+    setJsAwaitingPrompt(null);
+    setStdinQueue([]);
+    setStdinDraft('');
   };
 
   const handleTierChange = (tierKey) => {
@@ -164,6 +196,49 @@ export default function Playground() {
     setLoadedLessonTitle('');
     setConsoleResult(null);
     setJsLogs([]);
+    setJsAwaitingPrompt(null);
+    setStdinQueue([]);
+    setStdinDraft('');
+  };
+
+  const executeWithStdin = (nextQueue = []) => {
+    const safeCode = sanitizeCodeInput(code);
+    const validation = validateCodeStrict(activeLang, safeCode);
+    if (!validation.ok) {
+      setJsLogs([]);
+      setJsSandbox({ runId: 0, srcDoc: '' });
+      setJsAwaitingPrompt(null);
+      setBlastSeq((n) => n + 1);
+      setConsoleResult({
+        ok: false,
+        exitCode: 1,
+        elapsedMs: 1,
+        output: '',
+        error: validation.error,
+      });
+      return;
+    }
+
+    if (template.mode === 'web') {
+      setConsoleResult({ ok: true, exitCode: 0, elapsedMs: 1, output: '', error: null });
+    } else if (template.mode === 'simulator') {
+      const result = simulateCode(activeLang, safeCode, { stdinQueue: nextQueue });
+      if (!result.ok && result.error) setBlastSeq((n) => n + 1);
+      setConsoleResult(result);
+      if (result.awaitingInput) {
+        window.setTimeout(() => stdinInputRef.current?.focus(), 20);
+      }
+    } else if (template.mode === 'js-live') {
+      const nextRunId = jsSandbox.runId + 1;
+      jsStartRef.current = performance.now();
+      setJsLogs([]);
+      setJsAwaitingPrompt(null);
+      setConsoleResult(null);
+      setJsSandbox({
+        runId: nextRunId,
+        srcDoc: buildJsSandboxDoc(safeCode, nextRunId, 'stdcodeway-js', nextQueue),
+      });
+    }
   };
 
   const handleRun = () => {
@@ -171,6 +246,7 @@ export default function Playground() {
     if (!limit.allowed) {
       setConsoleResult({
         ok: false,
+        exitCode: 1,
         elapsedMs: 0,
         output: '',
         error: {
@@ -184,42 +260,27 @@ export default function Playground() {
       return;
     }
 
-    const safeCode = sanitizeCodeInput(code);
     setRunPulse(true);
     setTimeout(() => setRunPulse(false), 350);
+    setStdinQueue([]);
+    setStdinDraft('');
+    setJsAwaitingPrompt(null);
 
-    // Strictly validate BEFORE executing or recording a successful run
+    const safeCode = sanitizeCodeInput(code);
     const validation = validateCodeStrict(activeLang, safeCode);
-    if (!validation.ok) {
-      setJsLogs([]);
-      setJsSandbox({ runId: 0, srcDoc: '' });
-      setBlastSeq((n) => n + 1);
-      setConsoleResult({
-        ok: false,
-        elapsedMs: 1,
-        output: '',
-        error: validation.error,
-      });
-      return;
+    if (validation.ok) {
+      recordPlaygroundRun(template.label);
     }
+    executeWithStdin([]);
+  };
 
-    recordPlaygroundRun(template.label);
-
-    if (template.mode === 'web') {
-      setConsoleResult({ ok: true, elapsedMs: 1, output: '', error: null });
-    } else if (template.mode === 'simulator') {
-      const result = simulateCode(activeLang, code);
-      setConsoleResult(result);
-    } else if (template.mode === 'js-live') {
-      const nextRunId = jsSandbox.runId + 1;
-      jsStartRef.current = performance.now();
-      setJsLogs([]);
-      setConsoleResult(null);
-      setJsSandbox({
-        runId: nextRunId,
-        srcDoc: buildJsSandboxDoc(code, nextRunId),
-      });
-    }
+  const handleSubmitStdin = (e) => {
+    e.preventDefault();
+    const nextQueue = [...stdinQueue, stdinDraft];
+    setStdinQueue(nextQueue);
+    setStdinDraft('');
+    setJsAwaitingPrompt(null);
+    executeWithStdin(nextQueue);
   };
 
   const handleReset = () => {
@@ -481,11 +542,15 @@ export default function Playground() {
           </span>
           {displayedError ? (
             <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
-              Halted on Line {displayedError.line}
+              Exit 1 • Line {displayedError.line}
+            </span>
+          ) : consoleResult?.awaitingInput || jsAwaitingPrompt ? (
+            <span className="animate-pulse rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+              Awaiting stdin…
             </span>
           ) : consoleResult && template.mode !== 'web' ? (
             <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-              Ran in {consoleResult.elapsedMs}ms
+              Exit {consoleResult.exitCode ?? 0} • {consoleResult.elapsedMs}ms
             </span>
           ) : null}
         </div>
@@ -520,9 +585,9 @@ export default function Playground() {
                 Press <strong className="text-emerald-400">Run Code</strong> to validate strictly
                 and execute your JavaScript live in a sandboxed browser console.
               </p>
-            ) : jsLogs.length === 0 && consoleResult ? (
+            ) : jsLogs.length === 0 && consoleResult && !jsAwaitingPrompt ? (
               <p className="text-slate-400">
-                (Finished with no console output — add a{' '}
+                (Finished with exit code 0 — no console output. Add a{' '}
                 <span className="text-emerald-300">console.log(...)</span> call!)
               </p>
             ) : (
@@ -544,6 +609,22 @@ export default function Playground() {
                 ))}
               </div>
             )}
+            {jsAwaitingPrompt && (
+              <form onSubmit={handleSubmitStdin} className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2">
+                <span className="text-xs font-bold text-amber-300">{jsAwaitingPrompt.prompt}</span>
+                <input
+                  ref={stdinInputRef}
+                  type="text"
+                  value={stdinDraft}
+                  onChange={(e) => setStdinDraft(e.target.value)}
+                  placeholder="Type input and press Enter..."
+                  className="min-w-[160px] flex-1 bg-transparent font-mono text-xs text-white placeholder-slate-400 focus:outline-none"
+                />
+                <button type="submit" className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400">
+                  Send
+                </button>
+              </form>
+            )}
             {jsSandbox.runId > 0 && !displayedError && (
               <iframe
                 key={jsSandbox.runId}
@@ -563,7 +644,36 @@ export default function Playground() {
                 blastKey={`${activeLang}-${blastSeq}-${displayedError.line}-${displayedError.column}-${displayedError.token}`}
               />
             ) : consoleResult ? (
-              <pre className="whitespace-pre-wrap">{consoleResult.output}</pre>
+              <div className="space-y-3">
+                {consoleResult.output && (
+                  <pre className="whitespace-pre-wrap">{consoleResult.output}</pre>
+                )}
+                {consoleResult.warnings?.length > 0 && (
+                  <div className="space-y-1 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    {consoleResult.warnings.map((w, i) => (
+                      <p key={i}>⚠ {w}</p>
+                    ))}
+                  </div>
+                )}
+                {consoleResult.awaitingInput && (
+                  <form onSubmit={handleSubmitStdin} className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-2">
+                    <span className="text-xs font-bold text-amber-300">
+                      stdin ({consoleResult.inputRequest?.targetVar || 'input'}):
+                    </span>
+                    <input
+                      ref={stdinInputRef}
+                      type="text"
+                      value={stdinDraft}
+                      onChange={(e) => setStdinDraft(e.target.value)}
+                      placeholder="Type value and press Enter..."
+                      className="min-w-[160px] flex-1 bg-transparent font-mono text-xs text-white placeholder-slate-400 focus:outline-none"
+                    />
+                    <button type="submit" className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400">
+                      Send
+                    </button>
+                  </form>
+                )}
+              </div>
             ) : (
               <p className="text-slate-500">
                 Press <strong className="text-emerald-400">Run Code</strong> to validate strictly

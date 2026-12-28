@@ -24,6 +24,7 @@ import {
 import { simulateCode } from '../utils/codeRunner';
 import { validateCodeStrict } from '../utils/strictValidator';
 import { buildWebPreviewDoc } from '../utils/webPreview';
+import { useWorkspace } from '../context/WorkspaceContext';
 
 const LESSONS_STORAGE_KEY = 'stdcodeway-lessons-progress-v1';
 
@@ -63,14 +64,37 @@ function readCompletedIds() {
 }
 
 export default function Lessons() {
+  const { workspace, updateLessons } = useWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTrack = getLessonTrack(searchParams.get('lang') || 'java');
+  const paramLang = searchParams.get('lang');
+  const activeTrack = getLessonTrack(paramLang || workspace.lessons.activeLang || 'java');
 
   const [completedIds, setCompletedIds] = useState(readCompletedIds);
-  const [activeIndexByLang, setActiveIndexByLang] = useState({});
-  const [draftCodeByLesson, setDraftCodeByLesson] = useState({});
+  const activeIndexByLang = workspace.lessons.activeIndexByLang || {};
+  const draftCodeByLesson = workspace.lessons.draftCodeByLesson || {};
   const [showHintByLesson, setShowHintByLesson] = useState({});
   const [runResultByLesson, setRunResultByLesson] = useState({});
+
+  const setActiveIndexByLang = (updater) => {
+    updateLessons((prev) => {
+      const nextMap = typeof updater === 'function' ? updater(prev.activeIndexByLang || {}) : updater;
+      return { ...prev, activeIndexByLang: nextMap };
+    });
+  };
+
+  const setDraftCodeByLesson = (updater) => {
+    updateLessons((prev) => {
+      const nextDrafts = typeof updater === 'function' ? updater(prev.draftCodeByLesson || {}) : updater;
+      return { ...prev, draftCodeByLesson: nextDrafts };
+    });
+  };
+
+  // Remember last selected language tab across route navigation
+  useEffect(() => {
+    if (workspace.lessons.activeLang !== activeTrack.id) {
+      updateLessons((prev) => ({ ...prev, activeLang: activeTrack.id }));
+    }
+  }, [activeTrack.id, workspace.lessons.activeLang, updateLessons]);
 
   // Persist completed lesson IDs in localStorage
   useEffect(() => {

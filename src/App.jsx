@@ -17,6 +17,7 @@ import AdminConsole from './pages/AdminConsole';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider } from './context/AuthContext';
 import { ProgressProvider } from './context/ProgressContext';
+import { WorkspaceProvider } from './context/WorkspaceContext';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -67,9 +68,11 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <ProgressProvider>
-          <BrowserRouter>
-            <AppShell />
-          </BrowserRouter>
+          <WorkspaceProvider>
+            <BrowserRouter>
+              <AppShell />
+            </BrowserRouter>
+          </WorkspaceProvider>
         </ProgressProvider>
       </AuthProvider>
     </ThemeProvider>

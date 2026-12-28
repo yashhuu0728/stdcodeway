@@ -129,8 +129,11 @@ ${raw}
 /**
  * Builds a sandboxed JS / Node.js browser console execution document with full ES6+ and DOM support.
  */
-export function buildJsSandboxDoc(userCode, runId, sourceTag = 'stdcodeway-js') {
+export function buildJsSandboxDoc(userCode, runId, sourceTag = 'stdcodeway-js', stdinQueue = []) {
   const safeCode = sanitizeCodeInput(userCode).replace(/<\/script>/gi, '<\\/script>');
+  const safeQueue = JSON.stringify(
+    Array.isArray(stdinQueue) ? stdinQueue.map((x) => String(x ?? '')) : []
+  ).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="en">
   <head><meta charset="utf-8" /></head>
@@ -139,10 +142,13 @@ export function buildJsSandboxDoc(userCode, runId, sourceTag = 'stdcodeway-js') 
     <script>
       (function () {
         const runId = ${runId};
+        const stdinQueue = ${safeQueue};
+        let stdinIdx = 0;
+        let haltedForInput = false;
         const formatArg = (val) => {
-          if (typeof val === 'string') return val;
           if (val === undefined) return 'undefined';
           if (val === null) return 'null';
+          if (typeof val === 'string') return val;
           if (typeof val === 'object') {
             try { return JSON.stringify(val); } catch { return String(val); }
           }
@@ -150,6 +156,15 @@ export function buildJsSandboxDoc(userCode, runId, sourceTag = 'stdcodeway-js') 
         };
         const post = (kind, text) => {
           parent.postMessage({ source: '${sourceTag}', runId, kind, text }, '*');
+        };
+        window.prompt = (msg) => {
+          const promptText = msg === undefined ? 'Enter input:' : String(msg);
+          if (stdinIdx < stdinQueue.length) {
+            return stdinQueue[stdinIdx++];
+          }
+          haltedForInput = true;
+          post('stdin-request', JSON.stringify({ prompt: promptText }));
+          throw new Error('__STDCODEWAY_STDIN_WAIT__');
         };
         console.log = (...args) => post('log', args.map(formatArg).join(' '));
         console.info = (...args) => post('log', args.map(formatArg).join(' '));
@@ -159,13 +174,17 @@ export function buildJsSandboxDoc(userCode, runId, sourceTag = 'stdcodeway-js') 
         try {
           ${safeCode}
         } catch (err) {
-          post('runtime-error', JSON.stringify({
-            name: err && err.name ? err.name : 'RuntimeError',
-            message: err && err.message ? err.message : String(err),
-            stack: err && err.stack ? err.stack : '',
-          }));
+          if (!haltedForInput && (!err || err.message !== '__STDCODEWAY_STDIN_WAIT__')) {
+            post('runtime-error', JSON.stringify({
+              name: err && err.name ? err.name : 'RuntimeError',
+              message: err && err.message ? err.message : String(err),
+              stack: err && err.stack ? err.stack : '',
+            }));
+          }
         } finally {
-          post('done', '');
+          if (!haltedForInput) {
+            post('done', '');
+          }
         }
       })();
     </script>

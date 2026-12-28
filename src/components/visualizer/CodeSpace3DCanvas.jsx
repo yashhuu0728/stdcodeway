@@ -118,9 +118,10 @@ function flattenDomLayers(node, depth = 0, out = []) {
 }
 
 export default function CodeSpace3DCanvas({
-  mode = 'code', // 'code' | 'web'
+  mode = 'code', // 'code' | 'web' | 'system'
   snapshot = null,
   domTree = null,
+  systemState = null,
   eventLabel = 'READY',
   compact = false,
 }) {
@@ -135,14 +136,15 @@ export default function CodeSpace3DCanvas({
     targetZoom: 1.0,
   });
   const dragRef = useRef({ active: false, x: 0, y: 0 });
-  const stateRef = useRef({ mode, snapshot, domTree, eventLabel });
+  const smoothHeightsRef = useRef({});
+  const stateRef = useRef({ mode, snapshot, domTree, systemState, eventLabel });
   const [autoOrbit, setAutoOrbit] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const autoOrbitRef = useRef(true);
 
   useEffect(() => {
-    stateRef.current = { mode, snapshot, domTree, eventLabel };
-  }, [mode, snapshot, domTree, eventLabel]);
+    stateRef.current = { mode, snapshot, domTree, systemState, eventLabel };
+  }, [mode, snapshot, domTree, systemState, eventLabel]);
 
   useEffect(() => {
     autoOrbitRef.current = autoOrbit;
@@ -250,7 +252,15 @@ export default function CodeSpace3DCanvas({
       cam.zoom += (cam.targetZoom - cam.zoom) * 0.12;
 
       const isDark = document.documentElement.classList.contains('dark');
-      const { mode: activeMode, snapshot: snap, domTree: tree, eventLabel: ev } = stateRef.current;
+      const { mode: activeMode, snapshot: snap, domTree: tree, systemState: sysState, eventLabel: ev } = stateRef.current;
+
+      const lerpHeight = (key, target) => {
+        const map = smoothHeightsRef.current;
+        const prev = map[key];
+        const next = prev === undefined ? target : prev + (target - prev) * (prefersReduced ? 1 : 0.16);
+        map[key] = next;
+        return next;
+      };
 
       // Atmospheric background gradient
       const bg = ctx.createRadialGradient(w * 0.5, h * 0.36, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
@@ -288,7 +298,89 @@ export default function CodeSpace3DCanvas({
       const drawables = []; // { depth, draw: () => void }
       const labels = []; // { sx, sy, text, color, bg }
 
-      if (activeMode === 'web') {
+      if (activeMode === 'system') {
+        // 3D OS System & Filesystem State Visualization (Linux / Windows)
+        const entries = Array.isArray(sysState?.entries) ? sysState.entries.slice(0, 10) : [];
+        const osLabel = sysState?.os === 'windows' ? 'Windows CMD' : 'Linux Bash';
+        const cwdLabel = sysState?.cwd || '/';
+        const coreH = lerpHeight('sys-core', 46 + Math.sin(t * 2) * 4);
+        const corePal =
+          sysState?.os === 'windows'
+            ? { front: 'rgba(56,189,248,0.72)', side: 'rgba(3,105,161,0.65)', top: 'rgba(186,230,253,0.92)', stroke: '#e0f2fe', lineWidth: 1.4 }
+            : { front: 'rgba(16,185,129,0.72)', side: 'rgba(4,120,87,0.65)', top: 'rgba(110,231,183,0.92)', stroke: '#d1fae5', lineWidth: 1.4 };
+
+        for (const face of buildBoxFaces(0, 0, 0, 42, coreH, 42, corePal, cam, w, h)) {
+          drawables.push({
+            depth: face.depth,
+            draw: () => drawPolygon(ctx, face.pts, face.fill, face.stroke, face.lineWidth),
+          });
+        }
+        const coreLbl = project3D(0, coreH + 18, 0, cam, w, h);
+        if (coreLbl) {
+          labels.push({
+            sx: coreLbl.sx,
+            sy: coreLbl.sy,
+            text: `${osLabel} • ${cwdLabel}`.slice(0, 26),
+            color: '#f8fafc',
+            bg: sysState?.os === 'windows' ? 'rgba(3,105,161,0.9)' : 'rgba(5,150,105,0.9)',
+          });
+        }
+
+        const ringR = 104;
+        entries.forEach((item, idx) => {
+          const ang = (idx / Math.max(1, entries.length)) * Math.PI * 2 + t * 0.16;
+          const x = Math.cos(ang) * ringR;
+          const z = Math.sin(ang) * ringR;
+          const targetH = item.isDir ? 48 : 26 + ((idx * 7) % 18);
+          const nh = lerpHeight(`fs-${item.name}`, targetH);
+          const pal = item.isDir
+            ? { front: 'rgba(251,191,36,0.74)', side: 'rgba(180,83,9,0.66)', top: 'rgba(253,230,138,0.92)', stroke: '#fef3c7' }
+            : { front: 'rgba(139,92,246,0.68)', side: 'rgba(109,40,217,0.58)', top: 'rgba(196,181,253,0.88)', stroke: '#ede9fe' };
+
+          // Animated edge connecting node to OS root kernel
+          drawables.push({
+            depth: z + 200,
+            draw: () => {
+              const p1 = project3D(0, coreH * 0.65, 0, cam, w, h);
+              const p2 = project3D(x, nh * 0.7, z, cam, w, h);
+              if (!p1 || !p2) return;
+              ctx.beginPath();
+              ctx.moveTo(p1.sx, p1.sy);
+              ctx.lineTo(p2.sx, p2.sy);
+              ctx.strokeStyle = isDark ? 'rgba(125,211,252,0.28)' : 'rgba(59,130,246,0.24)';
+              ctx.lineWidth = 1.4;
+              ctx.stroke();
+
+              // Data packet pulse traveling along edge
+              const u = (t * 0.8 + idx * 0.27) % 1;
+              const px = p1.sx + (p2.sx - p1.sx) * u;
+              const py = p1.sy + (p2.sy - p1.sy) * u;
+              ctx.fillStyle = item.isDir ? 'rgba(253,224,71,0.95)' : 'rgba(56,189,248,0.95)';
+              ctx.beginPath();
+              ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+              ctx.fill();
+            },
+          });
+
+          for (const face of buildBoxFaces(x, 0, z, 22, nh, 22, pal, cam, w, h)) {
+            drawables.push({
+              depth: face.depth,
+              draw: () => drawPolygon(ctx, face.pts, face.fill, face.stroke, 1),
+            });
+          }
+
+          const lp = project3D(x, nh + 14, z, cam, w, h);
+          if (lp) {
+            labels.push({
+              sx: lp.sx,
+              sy: lp.sy,
+              text: `${item.isDir ? '📁' : '📄'} ${item.name}`.slice(0, 16),
+              color: isDark ? '#f8fafc' : '#0f172a',
+              bg: isDark ? 'rgba(15,23,42,0.82)' : 'rgba(255,255,255,0.88)',
+            });
+          }
+        });
+      } else if (activeMode === 'web') {
         const layers = flattenDomLayers(tree);
         const items = layers.length
           ? layers
@@ -416,10 +508,11 @@ export default function CodeSpace3DCanvas({
           const swapPts = [];
           for (let i = 0; i < count; i++) {
             const raw = vals[i];
-            const barH =
+            const targetBarH =
               typeof raw === 'number'
                 ? clamp(16 + (Math.abs(raw) / maxNum) * 96, 16, 118)
                 : 42;
+            const barH = lerpHeight(`arr-${arr.name || 'a'}-${i}`, targetBarH);
             const x = startX + i * spacing;
             const z = 28;
             const isSwap = swappedIndices.has(i);
@@ -471,7 +564,7 @@ export default function CodeSpace3DCanvas({
             }
           }
 
-          // Animated swap arc beam between swapped bars
+          // Animated swap arc beam + glowing traveling data packet between swapped bars
           if (swapPts.length >= 2) {
             const pA = swapPts[0];
             const pB = swapPts[1];
@@ -492,6 +585,18 @@ export default function CodeSpace3DCanvas({
                 ctx.strokeStyle = 'rgba(251,191,36,0.95)';
                 ctx.lineWidth = 2.8;
                 ctx.stroke();
+
+                const pu = (t * 1.4) % 1;
+                const px3 = pA.x + (pB.x - pA.x) * pu;
+                const pz3 = pA.z + (pB.z - pA.z) * pu;
+                const py3 = pA.y + (pB.y - pA.y) * pu + Math.sin(pu * Math.PI) * 38;
+                const spark = project3D(px3, py3, pz3, cam, w, h);
+                if (spark) {
+                  ctx.fillStyle = '#fef08a';
+                  ctx.beginPath();
+                  ctx.arc(spark.sx, spark.sy, 4.2, 0, Math.PI * 2);
+                  ctx.fill();
+                }
               },
             });
           }
@@ -507,7 +612,8 @@ export default function CodeSpace3DCanvas({
           const z = arrays.length > 0 || stack.length > 0 ? -64 + row * 42 : -20 + row * 46;
           const numericCandidate = typeof v.value === 'number' ? v.value : Number(String(v.value).replace(/"/g, ''));
           const valForHeight = Number.isFinite(numericCandidate) ? numericCandidate : v.value;
-          const hVal = numericHeight(valForHeight, 18, arrays.length > 0 ? 64 : 92);
+          const targetHVal = numericHeight(valForHeight, 18, arrays.length > 0 ? 64 : 92);
+          const hVal = lerpHeight(`var-${v.name}`, targetHVal);
           const bob = v.changed || v.isNew ? Math.sin(t * 6) * 4 : Math.sin(t * 1.8 + idx) * 1.5;
 
           const pal = v.changed || v.isNew
@@ -781,7 +887,13 @@ export default function CodeSpace3DCanvas({
       <div className="pointer-events-none absolute left-4 right-4 top-4 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-slate-950/65 px-3 py-1 font-mono text-[10.5px] font-bold uppercase tracking-widest text-sky-200 backdrop-blur-md">
           <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-          <span>{mode === 'web' ? '3D DOM Layers' : '3D Execution Space'}</span>
+          <span>
+            {mode === 'system'
+              ? '3D OS State'
+              : mode === 'web'
+                ? '3D DOM Layers'
+                : '3D Execution Space'}
+          </span>
           <span className="opacity-40">•</span>
           <span className="text-amber-300">{eventLabel}</span>
         </div>

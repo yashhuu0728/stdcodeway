@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Bot,
+  Box,
   CheckCircle2,
   Code2,
   Cpu,
@@ -22,6 +23,7 @@ import ErrorBlastDiagnostic from '../components/ErrorBlastDiagnostic';
 import LiveCodeEditor from '../components/ide/LiveCodeEditor';
 import TerminalCommandInput from '../components/ide/TerminalCommandInput';
 import CodeMemoryVisualizer from '../components/visualizer/CodeMemoryVisualizer';
+import CodeSpace3DCanvas from '../components/visualizer/CodeSpace3DCanvas';
 import WebDomBoxVisualizer from '../components/visualizer/WebDomBoxVisualizer';
 import FsVisualExplorer from '../components/visualizer/FsVisualExplorer';
 import { PLAYGROUND_TEMPLATES } from '../data/playgroundTemplates';
@@ -35,8 +37,10 @@ import {
 import { analyzeTerminalInput } from '../utils/terminalAssistant';
 import { getGhostSuggestion } from '../utils/ideEngine';
 import { traceCodeExecution } from '../utils/codeVisualizer';
-import { diffFileSystems, parsePingAnimation } from '../utils/fsVisualizer';
+import { parseDomTree } from '../utils/webVisualizer';
+import { diffFileSystems, flattenDirTree, parsePingAnimation } from '../utils/fsVisualizer';
 import { sanitizeTerminalCommand, terminalCmdRateLimiter } from '../utils/security';
+import { useWorkspace } from '../context/WorkspaceContext';
 
 const RUNTIME_TABS = [
   { id: 'os', label: 'OS Commands' },
@@ -187,37 +191,55 @@ function formatWindowsPrompt(cwd) {
 }
 
 export default function Terminal() {
+  const { workspace, updateTerminal } = useWorkspace();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const paramOs = searchParams.get('os');
   const stateOs = location.state?.os;
+  const savedTerm = workspace.terminal;
   const initialOs =
-    stateOs === 'windows' || paramOs === 'windows' ? 'windows' : 'linux';
+    stateOs === 'windows' || paramOs === 'windows'
+      ? 'windows'
+      : stateOs === 'linux' || paramOs === 'linux'
+        ? 'linux'
+        : savedTerm.activeOs || 'linux';
   const incomingCmd = location.state?.cmd || searchParams.get('cmd') || '';
 
   const [activeOs, setActiveOs] = useState(initialOs);
-  const [activeRuntime, setActiveRuntime] = useState('os');
+  const [activeRuntime, setActiveRuntime] = useState(() => {
+    const candidate = savedTerm.activeRuntime || 'os';
+    if (initialOs === 'linux' && candidate !== 'os') return 'os';
+    return candidate;
+  });
   const [sessions, setSessions] = useState(() => ({
-    linux: createInitialTerminalState('linux'),
-    windows: createInitialTerminalState('windows'),
+    linux: savedTerm.sessions?.linux || createInitialTerminalState('linux'),
+    windows: savedTerm.sessions?.windows || createInitialTerminalState('windows'),
   }));
   const [logs, setLogs] = useState(() => ({
-    linux: [makeWelcomeEntry('linux')],
-    windows: [makeWelcomeEntry('windows')],
+    linux: savedTerm.logs?.linux?.length ? savedTerm.logs.linux : [makeWelcomeEntry('linux')],
+    windows: savedTerm.logs?.windows?.length ? savedTerm.logs.windows : [makeWelcomeEntry('windows')],
   }));
-  const [runtimeCode, setRuntimeCode] = useState(() => ({ ...EMPTY_RUNTIME_CODE }));
+  const [codeByOs, setCodeByOs] = useState(() => ({
+    linux: { ...EMPTY_RUNTIME_CODE, ...(savedTerm.codeByOs?.linux || {}) },
+    windows: { ...EMPTY_RUNTIME_CODE, ...(savedTerm.codeByOs?.windows || {}) },
+  }));
   const [runtimeError, setRuntimeError] = useState(null);
   const [blastSeq, setBlastSeq] = useState(0);
   const [webPreviewDoc, setWebPreviewDoc] = useState('');
   const [nodeSandbox, setNodeSandbox] = useState({ runId: 0, srcDoc: '' });
 
-  const [input, setInput] = useState(incomingCmd);
+  const [input, setInput] = useState(() => incomingCmd || savedTerm.input || '');
   const [historyCursor, setHistoryCursor] = useState(-1);
   const [assistantDismissedFor, setAssistantDismissedFor] = useState('');
 
-  // Visualizer states (Code Memory Stepper, DOM/CSS Box Model, FS Explorer & Ping Flow)
+  // Live interactive stdin state for scanf / cin >> / input() / Scanner / prompt()
+  const [stdinState, setStdinState] = useState(null);
+  const [stdinDraft, setStdinDraft] = useState('');
+
+  // Visualizer states (Code Memory Stepper, 3D Space View, DOM/CSS Box Model, FS Explorer & Ping Flow)
   const [vizOpen, setVizOpen] = useState(false);
+  const [vizMode, setVizMode] = useState(() => savedTerm.vizMode || '2d');
   const [vizTrace, setVizTrace] = useState(null);
   const [vizStepIndex, setVizStepIndex] = useState(0);
   const [vizPlaying, setVizPlaying] = useState(false);
@@ -229,13 +251,37 @@ export default function Terminal() {
   const [pingVizMap, setPingVizMap] = useState({ linux: null, windows: null });
 
   const inputRef = useRef(null);
+  const stdinInputRef = useRef(null);
   const scrollEndRef = useRef(null);
   const editorTextRef = useRef(null);
   const nodeRunLogsRef = useRef([]);
   const nodeTargetOsRef = useRef(activeOs);
+  const nodeStdinQueueRef = useRef([]);
+
+  // Continuously persist Terminal state to IndexedDB + localStorage (no data loss across routes/tabs)
+  useEffect(() => {
+    updateTerminal((prev) => ({
+      ...prev,
+      activeOs,
+      activeRuntime,
+      input,
+      codeByOs,
+      sessions,
+      logs,
+      vizMode,
+    }));
+  }, [activeOs, activeRuntime, input, codeByOs, sessions, logs, vizMode, updateTerminal]);
 
   const currentSession = sessions[activeOs];
   const currentLogs = logs[activeOs];
+  const runtimeCode = codeByOs[activeOs] || EMPTY_RUNTIME_CODE;
+  const setRuntimeCode = (updater) => {
+    setCodeByOs((prev) => {
+      const current = prev[activeOs] || { ...EMPTY_RUNTIME_CODE };
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return { ...prev, [activeOs]: next };
+    });
+  };
   const promptText =
     activeOs === 'linux'
       ? formatLinuxPrompt(currentSession.cwd)
@@ -329,13 +375,43 @@ export default function Terminal() {
         return;
       }
 
+      if (data.kind === 'stdin-request') {
+        try {
+          const parsed = JSON.parse(data.text);
+          setStdinState({
+            prompt: parsed.prompt || 'Enter input:',
+            targetVar: 'prompt()',
+            expectedType: 'string',
+            partialOutput: nodeRunLogsRef.current.join('\n'),
+            queue: [...nodeStdinQueueRef.current],
+            lang: 'javascript',
+            os: targetOs,
+            isJs: true,
+          });
+          window.setTimeout(() => stdinInputRef.current?.focus(), 20);
+        } catch {
+          setStdinState({
+            prompt: 'Enter input:',
+            targetVar: 'prompt()',
+            expectedType: 'string',
+            partialOutput: nodeRunLogsRef.current.join('\n'),
+            queue: [...nodeStdinQueueRef.current],
+            lang: 'javascript',
+            os: targetOs,
+            isJs: true,
+          });
+        }
+        return;
+      }
+
       if (data.kind === 'done') {
-        const text = nodeRunLogsRef.current.join('\n') || '(Finished with no console output)';
+        setStdinState(null);
+        const text = nodeRunLogsRef.current.join('\n') || '(Finished with exit code 0 — no console output)';
         setLogs((prev) => ({
           ...prev,
           [targetOs]: [
             ...prev[targetOs],
-            { id: `${Date.now()}-node-out`, type: 'stdout', text },
+            { id: `${Date.now()}-node-out`, type: 'stdout', text, exitCode: 0 },
           ],
         }));
         nodeRunLogsRef.current = [];
@@ -364,6 +440,8 @@ export default function Terminal() {
     setAssistantDismissedFor('');
     setRuntimeError(null);
     setWebPreviewDoc('');
+    setStdinState(null);
+    setStdinDraft('');
     resetVizState(true);
     if (os === 'linux') {
       setActiveRuntime('os');
@@ -382,6 +460,8 @@ export default function Terminal() {
     setActiveRuntime(rt);
     setRuntimeError(null);
     setWebPreviewDoc('');
+    setStdinState(null);
+    setStdinDraft('');
     resetVizState(true);
     if (rt === 'os') {
       setTimeout(() => inputRef.current?.focus(), 50);
@@ -561,11 +641,12 @@ export default function Terminal() {
     setTimeout(() => inputRef.current?.focus(), 20);
   };
 
-  const runRuntimeCode = () => {
+  const executeRuntimeWithStdin = (nextQueue = [], logHeader = false) => {
     const shellCmd = getRuntimeShellCmd(activeOs, activeRuntime);
     const entryId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     if (!activeCode.trim()) {
       setWebPreviewDoc('');
+      setStdinState(null);
       setBlastSeq((n) => n + 1);
       setRuntimeError({
         line: 1,
@@ -584,26 +665,29 @@ export default function Terminal() {
           {
             id: `${entryId}-err`,
             type: 'stderr',
+            exitCode: 1,
             text: `✖ Halted [EmptyError]: The ${activeRuntimeLabel} editor is blank. Write code from scratch before running.`,
           },
         ],
       }));
       return;
     }
-    const validation = validateCodeStrict(activeRuntime, activeCode);
 
+    const validation = validateCodeStrict(activeRuntime, activeCode);
     if (!validation.ok) {
       setWebPreviewDoc('');
+      setStdinState(null);
       setBlastSeq((n) => n + 1);
       setRuntimeError(validation.error);
       setLogs((prev) => ({
         ...prev,
         [activeOs]: [
           ...prev[activeOs],
-          { id: `${entryId}-cmd`, type: 'cmd', prompt: promptText, text: shellCmd },
+          ...(logHeader ? [{ id: `${entryId}-cmd`, type: 'cmd', prompt: promptText, text: shellCmd }] : []),
           {
             id: `${entryId}-err`,
             type: 'stderr',
+            exitCode: 1,
             text: `✖ Halted [${validation.error.kind}] on Line ${validation.error.line}, Col ${validation.error.column}: ${validation.error.message}`,
           },
         ],
@@ -612,15 +696,18 @@ export default function Terminal() {
     }
 
     setRuntimeError(null);
-    setLogs((prev) => ({
-      ...prev,
-      [activeOs]: [
-        ...prev[activeOs],
-        { id: `${entryId}-cmd`, type: 'cmd', prompt: promptText, text: shellCmd },
-      ],
-    }));
+    if (logHeader) {
+      setLogs((prev) => ({
+        ...prev,
+        [activeOs]: [
+          ...prev[activeOs],
+          { id: `${entryId}-cmd`, type: 'cmd', prompt: promptText, text: shellCmd },
+        ],
+      }));
+    }
 
     if (activeRuntime === 'html') {
+      setStdinState(null);
       setWebPreviewDoc(
         buildWebPreviewDoc({
           mode: 'html',
@@ -632,13 +719,14 @@ export default function Terminal() {
         ...prev,
         [activeOs]: [
           ...prev[activeOs],
-          { id: `${entryId}-out`, type: 'stdout', text: '✔ Strict HTML validation passed — full browser preview rendered below.' },
+          { id: `${entryId}-out`, type: 'stdout', exitCode: 0, text: '✔ Strict HTML validation passed — full browser preview rendered below.' },
         ],
       }));
       return;
     }
 
     if (activeRuntime === 'css') {
+      setStdinState(null);
       const html = PLAYGROUND_TEMPLATES.css.tiers.basics.companionHtml || '';
       setWebPreviewDoc(
         buildWebPreviewDoc({
@@ -651,7 +739,7 @@ export default function Terminal() {
         ...prev,
         [activeOs]: [
           ...prev[activeOs],
-          { id: `${entryId}-out`, type: 'stdout', text: '✔ Strict CSS validation passed — styled browser preview rendered below.' },
+          { id: `${entryId}-out`, type: 'stdout', exitCode: 0, text: '✔ Strict CSS validation passed — styled browser preview rendered below.' },
         ],
       }));
       return;
@@ -662,27 +750,114 @@ export default function Terminal() {
       const nextId = nodeSandbox.runId + 1;
       nodeRunLogsRef.current = [];
       nodeTargetOsRef.current = activeOs;
+      nodeStdinQueueRef.current = nextQueue;
+      setStdinState(null);
       setNodeSandbox({
         runId: nextId,
-        srcDoc: buildJsSandboxDoc(activeCode, nextId, 'stdcodeway-term-node'),
+        srcDoc: buildJsSandboxDoc(activeCode, nextId, 'stdcodeway-term-node', nextQueue),
       });
       return;
     }
 
-    // C, C++, Java, Python strict simulation
-    const res = simulateCode(activeRuntime, activeCode);
+    // C, C++, Java, Python strict simulation with live interactive stdin pause-and-resume
+    const res = simulateCode(activeRuntime, activeCode, { stdinQueue: nextQueue });
+    if (res.awaitingInput) {
+      setStdinState({
+        prompt: res.inputRequest?.prompt || 'Enter input:',
+        targetVar: res.inputRequest?.targetVar || 'stdin',
+        expectedType: res.inputRequest?.expectedType || 'string',
+        partialOutput: res.output || '',
+        queue: nextQueue,
+        lang: activeRuntime,
+        os: activeOs,
+        isJs: false,
+      });
+      window.setTimeout(() => stdinInputRef.current?.focus(), 20);
+      return;
+    }
+
+    setStdinState(null);
     if (!res.ok) {
       setBlastSeq((n) => n + 1);
       setRuntimeError(res.error);
+      setLogs((prev) => ({
+        ...prev,
+        [activeOs]: [
+          ...prev[activeOs],
+          ...(res.output ? [{ id: `${entryId}-partial`, type: 'stdout', text: res.output }] : []),
+          {
+            id: `${entryId}-err`,
+            type: 'stderr',
+            exitCode: res.exitCode ?? 1,
+            text: `✖ ${res.stderr || res.error?.message || 'Execution failed.'}`,
+          },
+        ],
+      }));
       return;
     }
+
+    const warningLines =
+      res.warnings?.length > 0
+        ? [{ id: `${entryId}-warn`, type: 'stderr', text: res.warnings.map((w) => `⚠ ${w}`).join('\n') }]
+        : [];
+
     setLogs((prev) => ({
       ...prev,
       [activeOs]: [
         ...prev[activeOs],
-        { id: `${entryId}-out`, type: 'stdout', text: res.output },
+        ...warningLines,
+        { id: `${entryId}-out`, type: 'stdout', exitCode: res.exitCode ?? 0, text: res.output },
       ],
     }));
+  };
+
+  const runRuntimeCode = () => {
+    setStdinDraft('');
+    setStdinState(null);
+    executeRuntimeWithStdin([], true);
+  };
+
+  const handleSubmitStdin = (e) => {
+    e.preventDefault();
+    if (!stdinState) return;
+    const entered = stdinDraft;
+    const nextQueue = [...stdinState.queue, entered];
+    const targetOs = stdinState.os;
+    const promptLine = stdinState.prompt || 'stdin>';
+    setLogs((prev) => ({
+      ...prev,
+      [targetOs]: [
+        ...prev[targetOs],
+        {
+          id: `${Date.now()}-stdin`,
+          type: 'cmd',
+          prompt: `${promptLine} `,
+          text: entered || '(empty)',
+        },
+      ],
+    }));
+    setStdinDraft('');
+    setStdinState(null);
+    executeRuntimeWithStdin(nextQueue, false);
+  };
+
+  const handleCancelStdin = () => {
+    if (!stdinState) return;
+    const targetOs = stdinState.os;
+    setLogs((prev) => ({
+      ...prev,
+      [targetOs]: [
+        ...prev[targetOs],
+        {
+          id: `${Date.now()}-abort`,
+          type: 'stderr',
+          exitCode: 130,
+          text: '^C Process interrupted while waiting for stdin (exit code 130).',
+        },
+      ],
+    }));
+    setStdinState(null);
+    setStdinDraft('');
   };
 
   const handleKeyDown = (e) => {
@@ -1062,8 +1237,65 @@ export default function Terminal() {
               }}
             />
 
+            {/* INTERACTIVE VISUALIZER HEADER (2D Debugger / Live Animated 3D Space) */}
+            {vizOpen && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border border-b-0 border-sky-400/25 bg-slate-900/90 px-4 py-2 text-xs">
+                <span className="inline-flex items-center gap-2 font-mono font-bold text-sky-300">
+                  <Box className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Visual Debugger</span>
+                </span>
+                <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+                  <button
+                    id="terminal-viz-mode-2d"
+                    type="button"
+                    onClick={() => setVizMode('2d')}
+                    className={`rounded-md px-2.5 py-1 font-mono text-[10.5px] font-bold transition ${
+                      vizMode === '2d'
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    2D Debugger
+                  </button>
+                  <button
+                    id="terminal-viz-mode-3d"
+                    type="button"
+                    onClick={() => setVizMode('3d')}
+                    className={`rounded-md px-2.5 py-1 font-mono text-[10.5px] font-bold transition ${
+                      vizMode === '3d'
+                        ? 'bg-gradient-to-r from-sky-400 to-indigo-400 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    3D Live Space
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* ANIMATED 3D VISUALIZER INSIDE TERMINAL */}
+            {vizOpen && vizMode === '3d' && (
+              <div className="rounded-b-2xl border border-t-0 border-sky-400/25 bg-[#060b1a] p-3">
+                <CodeSpace3DCanvas
+                  mode={isWebRuntime ? 'web' : 'code'}
+                  snapshot={
+                    !isWebRuntime && vizTrace?.steps?.length
+                      ? vizTrace.steps[Math.max(0, Math.min(vizStepIndex, vizTrace.steps.length - 1))]
+                      : null
+                  }
+                  domTree={isWebRuntime && activeRuntime === 'html' ? parseDomTree(activeCode) : null}
+                  eventLabel={
+                    isWebRuntime
+                      ? 'DOM LAYERS'
+                      : vizTrace?.steps?.[Math.max(0, Math.min(vizStepIndex, (vizTrace?.steps?.length || 1) - 1))]?.event || 'READY'
+                  }
+                  compact
+                />
+              </div>
+            )}
+
             {/* INTERACTIVE CODE VISUALIZER & MEMORY STEPPER (C, C++, Java, Python, JS) */}
-            {vizOpen && !isWebRuntime && vizTrace && (
+            {vizOpen && vizMode === '2d' && !isWebRuntime && vizTrace && (
               <CodeMemoryVisualizer
                 trace={vizTrace}
                 stepIndex={vizStepIndex}
@@ -1108,7 +1340,7 @@ export default function Terminal() {
             )}
 
             {/* LIVE DOM TREE & CSS BOX MODEL VISUALIZER (HTML & CSS) */}
-            {vizOpen && isWebRuntime && (
+            {vizOpen && vizMode === '2d' && isWebRuntime && (
               <WebDomBoxVisualizer
                 mode={activeRuntime}
                 htmlCode={
@@ -1158,9 +1390,14 @@ export default function Terminal() {
               }
               if (entry.type === 'stderr') {
                 return (
-                  <pre key={entry.id} className="whitespace-pre-wrap text-rose-400">
-                    {entry.text}
-                  </pre>
+                  <div key={entry.id} className="space-y-1">
+                    <pre className="whitespace-pre-wrap text-rose-400">{entry.text}</pre>
+                    {typeof entry.exitCode === 'number' && (
+                      <span className="inline-flex rounded-md bg-rose-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-300">
+                        exit code {entry.exitCode}
+                      </span>
+                    )}
+                  </div>
                 );
               }
               if (entry.type === 'ai-tip') {
@@ -1214,12 +1451,68 @@ export default function Terminal() {
                 );
               }
               return (
-                <pre key={entry.id} className="whitespace-pre-wrap text-slate-200">
-                  {entry.text}
-                </pre>
+                <div key={entry.id} className="space-y-1">
+                  <pre className="whitespace-pre-wrap text-slate-200">{entry.text}</pre>
+                  {typeof entry.exitCode === 'number' && (
+                    <span className="inline-flex rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300/90">
+                      exit code {entry.exitCode}
+                    </span>
+                  )}
+                </div>
               );
             })}
           </div>
+
+          {/* LIVE INTERACTIVE STDIN PROMPT (scanf, fgets, cin >>, input(), Scanner, prompt()) */}
+          {stdinState && stdinState.os === activeOs && (
+            <form
+              id="terminal-stdin-form"
+              onSubmit={handleSubmitStdin}
+              onClick={(e) => e.stopPropagation()}
+              className="animate-fade-up mt-4 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-3.5 text-xs shadow-lg"
+            >
+              {stdinState.partialOutput && (
+                <pre className="mb-2 whitespace-pre-wrap font-mono text-xs text-slate-100">
+                  {stdinState.partialOutput}
+                </pre>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase text-amber-200">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
+                  stdin • {stdinState.expectedType}
+                </span>
+                <span className="font-mono font-semibold text-amber-100">
+                  {stdinState.prompt}
+                </span>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <input
+                  id="terminal-stdin-input"
+                  ref={stdinInputRef}
+                  type="text"
+                  value={stdinDraft}
+                  onChange={(e) => setStdinDraft(e.target.value)}
+                  placeholder={`Type value for ${stdinState.targetVar} and press Enter...`}
+                  className="min-w-[180px] flex-1 rounded-xl border border-amber-400/40 bg-slate-950/90 px-3 py-2 font-mono text-xs text-white placeholder-slate-400 focus:border-amber-300 focus:outline-none"
+                />
+                <button
+                  id="terminal-stdin-submit"
+                  type="submit"
+                  className="rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300"
+                >
+                  Send Input ↵
+                </button>
+                <button
+                  id="terminal-stdin-cancel"
+                  type="button"
+                  onClick={handleCancelStdin}
+                  className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+                >
+                  Ctrl+C
+                </button>
+              </div>
+            </form>
+          )}
 
           {/* Animated Error Blast Panel when a runtime snippet fails */}
           {runtimeError && activeRuntime !== 'os' && (
@@ -1383,19 +1676,69 @@ export default function Terminal() {
         </div>
       </div>
 
-      {/* Live Virtual File System & Ping Packet Flow Visualizer (Linux Bash & Windows CMD) */}
+      {/* Live Virtual File System & Ping Packet Flow Visualizer (2D Tree + 3D Animated OS Cluster) */}
       {activeRuntime === 'os' && showFsExplorer && (
-        <FsVisualExplorer
-          os={activeOs}
-          fs={currentSession.fs}
-          cwd={currentSession.cwd}
-          fsDiff={fsDiffs[activeOs]}
-          pingViz={pingVizMap[activeOs]}
-          onRunCommand={(cmd) => runCommand(cmd)}
-          onDismissPing={() =>
-            setPingVizMap((prev) => ({ ...prev, [activeOs]: null }))
-          }
-        />
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between gap-2 px-1">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <HardDrive className="h-3.5 w-3.5 text-sky-500" />
+              {activeOs === 'linux' ? 'Linux' : 'Windows'} System State • Auto-saved
+            </span>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white/80 p-0.5 dark:border-slate-700 dark:bg-slate-900/80">
+              <button
+                id="terminal-os-viz-2d"
+                type="button"
+                onClick={() => setVizMode('2d')}
+                className={`rounded-md px-2.5 py-1 font-mono text-[10.5px] font-bold transition ${
+                  vizMode === '2d'
+                    ? 'bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
+              >
+                2D Tree
+              </button>
+              <button
+                id="terminal-os-viz-3d"
+                type="button"
+                onClick={() => setVizMode('3d')}
+                className={`rounded-md px-2.5 py-1 font-mono text-[10.5px] font-bold transition ${
+                  vizMode === '3d'
+                    ? 'bg-slate-900 text-white dark:bg-gradient-to-r dark:from-sky-400 dark:to-indigo-400 dark:text-slate-950'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                }`}
+              >
+                3D Cluster
+              </button>
+            </div>
+          </div>
+
+          {vizMode === '3d' ? (
+            <CodeSpace3DCanvas
+              mode="system"
+              systemState={{
+                os: activeOs,
+                cwd: currentSession.cwd,
+                entries: flattenDirTree(currentSession.fs, activeOs, currentSession.cwd)
+                  .filter((it) => it.depth > 0)
+                  .map((it) => ({ name: it.name, isDir: it.type === 'dir' })),
+              }}
+              eventLabel={pingVizMap[activeOs] ? 'PING FLOW' : 'FS SYNC'}
+              compact
+            />
+          ) : (
+            <FsVisualExplorer
+              os={activeOs}
+              fs={currentSession.fs}
+              cwd={currentSession.cwd}
+              fsDiff={fsDiffs[activeOs]}
+              pingViz={pingVizMap[activeOs]}
+              onRunCommand={(cmd) => runCommand(cmd)}
+              onDismissPing={() =>
+                setPingVizMap((prev) => ({ ...prev, [activeOs]: null }))
+              }
+            />
+          )}
+        </div>
       )}
 
       {/* Quick Practice Commands */}

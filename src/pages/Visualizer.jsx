@@ -18,6 +18,7 @@ import CodeSpace3DCanvas from '../components/visualizer/CodeSpace3DCanvas';
 import { traceCodeExecution } from '../utils/codeVisualizer';
 import { parseDomTree } from '../utils/webVisualizer';
 import { sanitizeCodeInput, sanitizeUrlParam } from '../utils/security';
+import { useWorkspace } from '../context/WorkspaceContext';
 
 const LANG_OPTIONS = [
   { id: 'python', label: 'Python' },
@@ -115,6 +116,7 @@ const SPEEDS = [
 ];
 
 export default function Visualizer() {
+  const { workspace, updateVisualizer } = useWorkspace();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const incomingState = location.state;
@@ -122,19 +124,27 @@ export default function Visualizer() {
   const initialLang =
     incomingState?.lang && LANG_IDS.includes(incomingState.lang)
       ? incomingState.lang
-      : sanitizeUrlParam(searchParams.get('lang'), LANG_IDS, 'python');
+      : searchParams.get('lang')
+        ? sanitizeUrlParam(searchParams.get('lang'), LANG_IDS, 'python')
+        : workspace.visualizer.activeLang || 'python';
 
   const initialPreset = PRESETS.find((p) => p.lang === initialLang) || PRESETS[0];
   const initialCode =
     typeof incomingState?.code === 'string' && incomingState.code.trim()
       ? sanitizeCodeInput(incomingState.code)
-      : initialPreset.code;
+      : workspace.visualizer.code && workspace.visualizer.activeLang === initialLang
+        ? workspace.visualizer.code
+        : initialPreset.code;
 
   const [activeLang, setActiveLang] = useState(initialLang);
   const [code, setCode] = useState(initialCode);
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [speedIdx, setSpeedIdx] = useState(1);
+
+  useEffect(() => {
+    updateVisualizer({ activeLang, code });
+  }, [activeLang, code, updateVisualizer]);
 
   const isWebMode = activeLang === 'html' || activeLang === 'css';
 
